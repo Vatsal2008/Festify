@@ -110,8 +110,51 @@ hidden and scanning refused. An organizer releases codes and opens the
 gate from the event's scanner page. This shrinks the window in which a
 screenshotted ticket can circulate.
 
+## Organizer roles
+
+`owner` (everything, incl. payouts and the team) · `manager` (events, sales,
+attendees, the gate) · `staff` (attendees, check-in support, scanning) ·
+`security` (scanning only). Defined once, as role → permission, in
+`backend/app/rbac.py`; endpoints ask for a permission, never a role name.
+Enforced in FastAPI, not by Supabase RLS (users sign in with Festify's own
+JWT, so `auth.uid()` is never set; RLS stays enabled and deny-all so the
+public anon key reads nothing). The dashboard response is shaped per role —
+a security guard's payload contains no money.
+
+## Gate scanner
+
+`/gate/:eventId` needs no account. A manager creates a link per gate from the
+event's **Gate** tab; the phone downloads the ticket list once and then
+verifies every QR on the device (Ed25519, public key only) with no network,
+queueing scans in IndexedDB and syncing them when it can. Two gates scanning
+one ticket: earliest timestamp wins, the other is a flagged duplicate. Set
+`QR_SIGNING_PRIVATE_KEY` in production (see `.env.example`).
+
+## Event expiry
+
+Hourly: events past their end become `expired` (with their unscanned tickets)
+and leave every public surface; after `EVENT_RETENTION_DAYS` (30) they are
+deleted, keeping an aggregate row in `event_history`. A sleeping free-tier
+instance runs no jobs — set `CRON_SECRET` and call `POST /internal/jobs/expiry`
+from Render Cron or GitHub Actions.
+
+## Tests
+
+```bash
+cd backend && pip install -r requirements-dev.txt && python -m pytest   # API (in-memory Supabase fake)
+cd frontend && npm test                                                  # scanner: QR interop, decisions, service worker
+cd scripts/db-check && npm install && npm run check                      # every migration on a real PostgreSQL (PGlite)
+```
+
+`python backend/scripts/dev_fake_server.py` runs the API on an in-memory
+database with demo data and one token per role — no Supabase or Google needed.
+
 ## Migrations
 
 Numbered files in `supabase/migrations/`, applied in order. They are the
 source of truth for the schema — the first one reconstructs seven base
 tables the original spec referenced but never defined.
+
+**Deploying 0009–0012:** apply `0009`, `0011`, `0012` (additive), deploy the
+API, then apply `0010` (role rename) straight after. See
+`docs/upgrade/SUMMARY.md`.
