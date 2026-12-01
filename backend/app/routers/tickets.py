@@ -4,9 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app import rbac
 from app.authz import require_org_scanner
+from app.core import qr_signing
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import TicketAssignCreate, TicketAssignmentRespond, TicketScanRequest
+from app.services import gate as gate_service
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
@@ -90,6 +92,13 @@ def my_tickets(current_user: dict = Depends(get_current_user)):
         out.append({
             "id": t["id"],
             "verify_code": t.get("verify_code") if revealed else None,
+            # What the QR should encode: a signed statement a gate device
+            # can verify offline. None until the organizer reveals codes,
+            # and never for a ticket that must not admit anyone.
+            "qr_payload": (
+                gate_service.ticket_qr(t, ev, tier)
+                if revealed and t.get("status") in ("issued", "scanned", "used") else None
+            ),
             "qr_revealed": revealed,
             "booking_code": (t.get("verify_code") or "")[:8].upper(),
             "status": "used" if t["id"] in scanned else t.get("status"),
@@ -156,21 +165,35 @@ def scan_ticket(body: TicketScanRequest, current_user: dict = Depends(get_curren
     # uppercased. Gate staff read that off the screen and type it, so an
     # exact match alone made manual entry impossible while scanning
     # worked perfectly.
-    ticket_result = supabase.table("tickets").select("*").eq("verify_code", code).execute()
-
-    if not ticket_result.data and len(code) >= 6:
-        prefix = code.lower()
-        ticket_result = (
-            supabase.table("tickets").select("*").ilike("verify_code", f"{prefix}%").execute()
-        )
-        # A prefix is not guaranteed unique. Admitting the first of
-        # several matches would be admitting an arbitrary person, so
-        # ambiguity is an error rather than a guess.
-        if len(ticket_result.data) > 1:
+    if qr_signing.looks_like_signed_qr(code):
+        # A signed QR: the signature proves Festify issued it, so the
+        # ticket id inside can be trusted for the lookup.
+        try:
+            verified = qr_signing.verify(code)
+        except qr_signing.QRError as exc:
             raise HTTPException(
-                status_code=409,
-                detail="That code matches more than one ticket. Scan the QR code instead.",
+                status_code=422 if exc.reason == "malformed" else 409,
+                detail=f"This QR code cannot be accepted ({exc.reason.replace('_', ' ')}).",
             )
+        ticket_result = supabase.table("tickets").select("*").eq("id", verified.ticket_id).execute()
+        if ticket_result.data and ticket_result.data[0]["event_id"] != verified.event_id:
+            raise HTTPException(status_code=409, detail="This QR code does not match its ticket.")
+    else:
+        ticket_result = supabase.table("tickets").select("*").eq("verify_code", code).execute()
+
+        if not ticket_result.data and len(code) >= 6:
+            prefix = code.lower()
+            ticket_result = (
+                supabase.table("tickets").select("*").ilike("verify_code", f"{prefix}%").execute()
+            )
+            # A prefix is not guaranteed unique. Admitting the first of
+            # several matches would be admitting an arbitrary person, so
+            # ambiguity is an error rather than a guess.
+            if len(ticket_result.data) > 1:
+                raise HTTPException(
+                    status_code=409,
+                    detail="That code matches more than one ticket. Scan the QR code instead.",
+                )
 
     if not ticket_result.data:
         raise HTTPException(status_code=404, detail="Invalid ticket code")
@@ -237,12 +260,15 @@ def scan_ticket(body: TicketScanRequest, current_user: dict = Depends(get_curren
         .insert(
             {
                 "ticket_id": ticket["id"],
+                "event_id": ticket["event_id"],
                 "day_number": body.day_number,
                 "scanned_at": datetime.now(timezone.utc).isoformat(),
+                "source": "staff_app",
             }
         )
         .execute()
     )
+    gate_service.bump_live(ticket["event_id"])
 
     if body.day_number >= valid_days:
         update_result = (

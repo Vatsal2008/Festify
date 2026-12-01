@@ -61,5 +61,25 @@ class Settings(BaseSettings):
     email_from: str = ""
     email_from_name: str = "Festify"
 
+    # ---- Gate scanner -----------------------------------------------------
+    # Ed25519 private key that signs ticket QR codes: 32 raw bytes, base64
+    # encoded. Only the matching PUBLIC key is ever sent to a scanner.
+    # When unset, a key is derived from JWT_SECRET so a fresh deploy works,
+    # but then rotating JWT_SECRET also invalidates every issued QR -- set
+    # this explicitly in production.
+    qr_signing_private_key: str = ""
+    # How long after an event ends its gate links keep working, so a device
+    # still holding late offline scans can sync them.
+    gate_token_grace_hours: int = 6
+
+    # ---- Event expiry -----------------------------------------------------
+    expiry_job_enabled: bool = True
+    expiry_job_interval_seconds: int = 3600
+    # Days an expired event is kept before it is hard-deleted.
+    event_retention_days: int = 30
+    # Shared secret for POST /internal/jobs/expiry (Render cron, GitHub
+    # Actions...). The endpoint is disabled while this is empty.
+    cron_secret: str = ""
+
 
 settings = Settings()

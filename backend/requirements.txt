@@ -15,3 +15,5 @@ razorpay==2.0.1
 # which surfaces as an instant 502, not as a build error.
 PyJWT==2.13.0
 postgrest==0.19.3
+# Ed25519 signing of ticket QR codes (app/core/qr_signing.py).
+cryptography>=44.0.0

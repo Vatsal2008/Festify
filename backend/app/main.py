@@ -19,6 +19,8 @@ from app.routers import (
     event_lifecycle,
     events,
     gate,
+    gate_api,
+    gate_links,
     health,
     hype_reviews,
     media,
@@ -130,6 +132,8 @@ app.include_router(media.router)
 app.include_router(media.maintenance_router)
 app.include_router(wishlist.router)
 app.include_router(gate.router)
+app.include_router(gate_links.router)
+app.include_router(gate_api.router)
 app.include_router(prime_pass.router)
 app.include_router(super_auth.router)
 app.include_router(theft.router)

@@ -34,18 +34,16 @@ def _counts(supabase, event_id: str) -> dict:
     )
     total = issued.count or 0
 
-    ticket_ids = [t["id"] for t in (
-        supabase.table("tickets").select("id").eq("event_id", event_id).execute().data or []
-    )]
-    scanned = 0
-    if ticket_ids:
-        scans = (
-            supabase.table("ticket_scans")
-            .select("ticket_id", count="exact")
-            .in_("ticket_id", ticket_ids)
-            .execute()
-        )
-        scanned = scans.count or 0
+    # Counted by event_id (indexed, added in 0011). This used to download
+    # every ticket id for the event and send them all back in the URL of a
+    # second query, which stops working once an event has a few hundred.
+    scans = (
+        supabase.table("ticket_scans")
+        .select("id", count="exact")
+        .eq("event_id", event_id)
+        .execute()
+    )
+    scanned = scans.count or 0
 
     return {"tickets_issued": total, "checked_in": scanned, "remaining": max(0, total - scanned)}
 
