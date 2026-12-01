@@ -265,6 +265,11 @@ class Plan:
     fully_scanned_ticket_ids: set[str] = field(default_factory=set)
 
 
+def _clock(moment: datetime) -> str:
+    """A time a person at a gate can read at a glance."""
+    return moment.astimezone(timezone.utc).strftime("%H:%M:%S UTC")
+
+
 def _order_key(scanned_at: datetime, client_scan_id: str | None) -> tuple:
     # Earliest timestamp wins. The id is only a tiebreak so that two gates
     # syncing the same instant in either order reach the same verdict.
@@ -380,7 +385,7 @@ def plan_scans(
             # that had been recorded becomes the duplicate.
             conflict(
                 s, "duplicate",
-                f"Scanned earlier at {s.gate_label or 'another gate'} ({s.scanned_at.isoformat()}); "
+                f"Scanned earlier at {s.gate_label or 'another gate'} ({_clock(s.scanned_at)}); "
                 "this later scan was recorded first.",
                 kept_id=current["id"], ts=current["scanned_at"], gate=current.get("gate_label") or "another gate",
                 client_id=current.get("client_scan_id"),
@@ -402,7 +407,7 @@ def plan_scans(
             ))
         else:
             where = current.get("gate_label") or "another gate"
-            detail = f"Already scanned at {where} ({current['scanned_at'].isoformat()})"
+            detail = f"Already scanned at {where} ({_clock(current['scanned_at'])})"
             conflict(s, "duplicate", detail, kept_id=current["id"])
             plan.outcomes.append(Outcome(
                 s.client_scan_id, "duplicate", ticket["id"], detail,
