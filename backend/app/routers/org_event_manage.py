@@ -24,6 +24,7 @@ import logging
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 from app.authz import is_super_admin, require_org_manager
+from app.core import cache
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.routers.events import _enrich_events
@@ -170,6 +171,7 @@ def update_own_event(
     updated = supabase.table("events").update(patch).eq("id", event_id).execute().data
     if not updated:
         raise HTTPException(status_code=500, detail="The update did not apply.")
+    cache.bump(cache.EVENTS)
     return _enrich_events(supabase, updated, current_user)[0]
 
 
@@ -240,4 +242,5 @@ def update_own_tier(
     )
     if not updated:
         raise HTTPException(status_code=500, detail="The update did not apply.")
+    cache.bump(cache.EVENTS)
     return {**updated[0], "sold": _sold_for_tier(supabase, tier_id)}

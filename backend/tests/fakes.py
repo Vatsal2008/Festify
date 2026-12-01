@@ -238,6 +238,7 @@ class FakeQuery:
             matched = matched[offset:]
         if self._limit is not None:
             matched = matched[: self._limit]
+        self.db.rows_read += len(matched)
         return SimpleNamespace(
             data=[self._project(r) for r in matched],
             count=total if self._count else None,
@@ -278,11 +279,13 @@ class FakeStorage:
 
 
 class FakeRpc:
-    def __init__(self, fn, params):
-        self.fn, self.params = fn, params
+    def __init__(self, db, fn, params):
+        self.db, self.fn, self.params = db, fn, params
 
     def execute(self):
-        return SimpleNamespace(data=self.fn(**self.params), count=None)
+        data = self.fn(**self.params)
+        self.db.rows_read += len(data) if hasattr(data, "__len__") else 1
+        return SimpleNamespace(data=data, count=None)
 
 
 class FakeSupabase:
@@ -291,6 +294,7 @@ class FakeSupabase:
         self.defaults: dict[str, dict] = {}
         self.unique: dict[str, list[tuple]] = {}
         self.calls: list[tuple] = []
+        self.rows_read = 0  # rows the "database" sent back, i.e. payload volume
         self.rpcs: dict[str, callable] = {}
         self.files: dict[str, dict] = {}
         self.storage = FakeStorage(self.files)
@@ -324,7 +328,7 @@ class FakeSupabase:
         self.calls.append((name, "rpc"))
         if name not in self.rpcs:
             raise RuntimeError(f"function {name} does not exist")
-        return FakeRpc(self.rpcs[name], params or {})
+        return FakeRpc(self, self.rpcs[name], params or {})
 
     @property
     def round_trips(self) -> int:
@@ -332,3 +336,4 @@ class FakeSupabase:
 
     def reset_calls(self):
         self.calls.clear()
+        self.rows_read = 0

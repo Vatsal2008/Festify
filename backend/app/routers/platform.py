@@ -13,6 +13,7 @@ from app.authz import is_super_admin, require_super_admin
 from app.core import redis_client
 from app.core.config import settings
 from app.core.email_client import send_email
+from app.core import cache
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user, get_current_user_optional
 from app.routers.events import _enrich_events
@@ -374,6 +375,7 @@ def update_any_event(
             {"title": before.get("title"), "changes": changed},
         )
 
+    cache.bump(cache.EVENTS)
     return _enrich_events(supabase, updated, current_user)[0]
 
 

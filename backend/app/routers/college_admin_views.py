@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from app.authz import is_super_admin
+from app.core import cache
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.routers.events import _enrich_events
@@ -217,6 +218,7 @@ def moderate_event(
             "note": (body or {}).get("note") or None,
         },
     )
+    cache.bump(cache.EVENTS)
     return _enrich_events(supabase, updated, current_user)[0]
 
 

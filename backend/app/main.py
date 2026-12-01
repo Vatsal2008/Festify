@@ -62,6 +62,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Without this the browser hides these from fetch()/axios, so the
+    # frontend could not read the next-page cursor or see cache hits.
+    expose_headers=["X-Next-Cursor", "X-Cache"],
 )
 
 _VERCEL_ORIGIN = re.compile(r"^https://[a-z0-9-]+\.vercel\.app$")

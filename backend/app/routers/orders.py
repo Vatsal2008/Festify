@@ -3,6 +3,7 @@ import secrets
 import razorpay.errors
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.core import cache
 from app.core.razorpay_client import get_razorpay
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
@@ -205,6 +206,8 @@ def _issue_tickets_for_order(supabase, order: dict, razorpay_payment_id: str) ->
 
     _record_simulated_payout(supabase, order)
     _notify_purchase(supabase, order, tickets_inserted.data)
+    # "N left" on every cached list and detail page just changed.
+    cache.bump(cache.EVENTS)
 
     return {"order": updated_order, "tickets": tickets_inserted.data}
 
