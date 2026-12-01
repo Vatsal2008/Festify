@@ -13,6 +13,7 @@ from app.routers import (
     college_admins,
     college_admin_views,
     org_event_manage,
+    org_team,
     ticket_groups,
     college_verification,
     event_lifecycle,
@@ -103,6 +104,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(org_groups.router)
+app.include_router(org_team.router)
 app.include_router(events.router)
 app.include_router(orders.router)
 app.include_router(tickets.router)

@@ -103,9 +103,9 @@ orgs = sb.table("org_groups").insert([
 techfest, moodi, beats = orgs
 
 sb.table("org_member_roles").insert([
-    {"org_group_id": techfest["id"], "user_id": aarav["id"], "role": "leader", "granted_by": aarav["id"]},
-    {"org_group_id": moodi["id"], "user_id": diya["id"], "role": "leader", "granted_by": diya["id"]},
-    {"org_group_id": beats["id"], "user_id": kabir["id"], "role": "leader", "granted_by": kabir["id"]},
+    {"org_group_id": techfest["id"], "user_id": aarav["id"], "role": "owner", "granted_by": aarav["id"]},
+    {"org_group_id": moodi["id"], "user_id": diya["id"], "role": "owner", "granted_by": diya["id"]},
+    {"org_group_id": beats["id"], "user_id": kabir["id"], "role": "owner", "granted_by": kabir["id"]},
     {"org_group_id": techfest["id"], "user_id": diya["id"], "role": "manager", "granted_by": aarav["id"]},
 ]).execute()
 

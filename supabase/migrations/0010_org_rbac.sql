@@ -1,0 +1,57 @@
+-- Organizer roles: owner / manager / staff / security.
+--
+-- Before: org_member_roles.role was one of leader | manager | ticket_checker,
+-- and the code treated "manager" and "leader" identically, so there was no
+-- role that could scan but not edit events, and none that could see
+-- attendees but not money.
+--
+-- Mapping applied here:
+--   leader         -> owner      (everything, including payouts and roles)
+--   manager        -> manager    (events, sales, attendees)
+--   ticket_checker -> security   (scanner only)
+--   (new)             staff      (attendees + check-in support)
+--
+-- Order of operations matters: the old CHECK is dropped first, rows are
+-- rewritten, and only then is the new CHECK installed. Deploy the API after
+-- this migration; the API also accepts the legacy names, so a short window
+-- of overlap is harmless.
+
+ALTER TABLE org_member_roles DROP CONSTRAINT IF EXISTS org_member_roles_role_check;
+
+UPDATE org_member_roles SET role = 'owner'    WHERE role = 'leader';
+UPDATE org_member_roles SET role = 'security' WHERE role = 'ticket_checker';
+
+-- A person now holds exactly one role per organization. Keep the most
+-- privileged row where duplicates exist (owner > manager > staff > security).
+DELETE FROM org_member_roles a
+ USING org_member_roles b
+ WHERE a.org_group_id = b.org_group_id
+   AND a.user_id      = b.user_id
+   AND a.id <> b.id
+   AND (
+     CASE a.role WHEN 'owner' THEN 1 WHEN 'manager' THEN 2 WHEN 'staff' THEN 3 ELSE 4 END
+     >
+     CASE b.role WHEN 'owner' THEN 1 WHEN 'manager' THEN 2 WHEN 'staff' THEN 3 ELSE 4 END
+     OR (
+       CASE a.role WHEN 'owner' THEN 1 WHEN 'manager' THEN 2 WHEN 'staff' THEN 3 ELSE 4 END
+       =
+       CASE b.role WHEN 'owner' THEN 1 WHEN 'manager' THEN 2 WHEN 'staff' THEN 3 ELSE 4 END
+       AND a.id > b.id
+     )
+   );
+
+ALTER TABLE org_member_roles
+  ADD CONSTRAINT org_member_roles_role_check
+  CHECK (role IN ('owner', 'manager', 'staff', 'security'));
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_org_member_roles_member
+  ON org_member_roles (org_group_id, user_id);
+
+-- Row-level security. Every table here already has RLS enabled (0003) with
+-- no policies, which denies the anon and authenticated roles outright.
+-- That is deliberate and stays: Festify signs users in with its own JWT
+-- (not Supabase Auth), so auth.uid() is never set and a per-user policy
+-- could never match. Authorization is enforced in the API (app/rbac.py);
+-- RLS is the backstop that keeps the public anon key from reading anything.
+ALTER TABLE org_member_roles ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON org_member_roles FROM anon, authenticated;

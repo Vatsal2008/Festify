@@ -9,6 +9,7 @@ from jose import jwt
 from postgrest.exceptions import APIError
 from pydantic import BaseModel
 
+from app import rbac
 from app.core.config import settings
 from app.core.security import JWT_ALGORITHM
 from app.core.supabase_client import get_supabase
@@ -174,9 +175,12 @@ def _with_profile(user: dict) -> dict:
             {
                 "org_id": r["org_group_id"],
                 "org_name": names_by_id.get(r["org_group_id"]),
-                # The UI's ownership check looks for 'owner'; the DB's
-                # equivalent top role is 'leader'.
-                "role": "owner" if r["role"] == "leader" else r["role"],
+                # Normalised (legacy 'leader' reads as 'owner') and
+                # accompanied by what the role may do, so the dashboard
+                # renders from the server's matrix instead of keeping its
+                # own copy that could drift from it.
+                "role": rbac.normalize_role(r["role"]) or r["role"],
+                "permissions": sorted(rbac.permissions_for({r["role"]})),
             }
             for r in roles.data
         ],

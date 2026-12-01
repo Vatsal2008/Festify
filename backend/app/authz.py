@@ -1,32 +1,23 @@
 from fastapi import HTTPException
 
+from app import rbac
 from app.core.config import settings
 from app.core.supabase_client import get_supabase
 
-MANAGE_ROLES = ("leader", "manager")
-SCAN_ROLES = ("leader", "manager", "ticket_checker")
 
-
-def _org_roles(user_id: str, org_group_id: str) -> set[str]:
-    supabase = get_supabase()
-    result = (
-        supabase.table("org_member_roles")
-        .select("role")
-        .eq("org_group_id", org_group_id)
-        .eq("user_id", user_id)
-        .execute()
-    )
-    return {row["role"] for row in result.data}
-
-
+# The two checks every existing route already calls. They now delegate to
+# app.rbac, so the whole API picks up the owner/manager/staff/security
+# matrix without each call site being rewritten:
+#   require_org_manager  -> event.manage  (owner, manager)
+#   require_org_scanner  -> gate.scan     (owner, manager, staff, security)
+# Routes that need something stricter (payouts, role changes, gate
+# control) call rbac.require_org_permission with the specific permission.
 def require_org_manager(user_id: str, org_group_id: str) -> None:
-    if not _org_roles(user_id, org_group_id).intersection(MANAGE_ROLES):
-        raise HTTPException(status_code=403, detail="Not authorized to manage this org group")
+    rbac.require_org_permission(user_id, org_group_id, rbac.MANAGE_EVENTS)
 
 
 def require_org_scanner(user_id: str, org_group_id: str) -> None:
-    if not _org_roles(user_id, org_group_id).intersection(SCAN_ROLES):
-        raise HTTPException(status_code=403, detail="Not authorized to scan tickets for this org group")
+    rbac.require_org_permission(user_id, org_group_id, rbac.SCAN)
 
 
 def is_college_admin(user_id: str, college_id: str) -> bool:

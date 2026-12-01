@@ -14,7 +14,7 @@ from app.core import redis_client
 from app.core.config import settings
 from app.core.email_client import send_email
 from app.core.supabase_client import get_supabase
-from app.deps import get_current_user
+from app.deps import get_current_user, get_current_user_optional
 from app.routers.events import _enrich_events
 from app.schemas import SuperAdminCreate, SuperAdminOtpVerify
 
@@ -30,11 +30,19 @@ def list_colleges():
 
 
 @router.get("/org-groups")
-def list_org_groups(limit: int = Query(100, le=500)):
+def list_org_groups(
+    limit: int = Query(100, le=500),
+    viewer: dict | None = Depends(get_current_user_optional),
+):
     """Directory of organizers, ordered by score, with current ban state.
 
     Ban state is joined in here because the admin organizer table needs
     it per row, and querying it per organizer would be an N+1.
+
+    Moderation state is for admins. This endpoint has no auth requirement
+    (the signup flows read it), and it used to return every organizer's
+    ban stage to anyone on the internet. Anonymous and non-admin callers
+    now get the public directory fields only.
     """
     supabase = get_supabase()
     orgs = (
@@ -47,6 +55,20 @@ def list_org_groups(limit: int = Query(100, le=500)):
     )
     if not orgs:
         return []
+
+    if not is_super_admin(viewer):
+        return [
+            {
+                "id": o["id"],
+                "name": o.get("name"),
+                "college_id": o.get("college_id"),
+                "is_college_committee": o.get("is_college_committee"),
+                "trust_tier": o.get("trust_tier"),
+                "score_points": o.get("score") or 0,
+                "successful_events_count": o.get("successful_event_count") or 0,
+            }
+            for o in orgs
+        ]
 
     bans = (
         supabase.table("org_bans")

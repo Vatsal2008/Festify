@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.authz import require_org_manager
+from app import rbac
+from app.authz import require_org_manager, require_super_admin
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user, get_current_user_optional
 from app.routers.events import _enrich_events
@@ -11,6 +12,12 @@ router = APIRouter(prefix="/org-groups", tags=["org-groups"])
 
 @router.post("")
 def create_org_group(body: OrgGroupCreate, current_user: dict = Depends(get_current_user)):
+    # Super admins only. This used to accept any signed-in user, who became
+    # the group's leader and could then publish events -- a complete bypass
+    # of the organizer application and approval flow. Organizers get their
+    # group from an approved application (organizer_admin._provision_org).
+    require_super_admin(current_user)
+
     supabase = get_supabase()
 
     inserted = (
@@ -30,7 +37,7 @@ def create_org_group(body: OrgGroupCreate, current_user: dict = Depends(get_curr
         {
             "org_group_id": org_group["id"],
             "user_id": current_user["id"],
-            "role": "leader",
+            "role": rbac.OWNER,
             "granted_by": current_user["id"],
         }
     ).execute()
@@ -147,7 +154,9 @@ def list_org_members(org_group_id: str, current_user: dict = Depends(get_current
 
 @router.get("/{org_group_id}/payouts")
 def get_org_payouts(org_group_id: str, current_user: dict = Depends(get_current_user)):
-    require_org_manager(current_user["id"], org_group_id)
+    # Money is owner-only. A manager can see sales for the events they run
+    # but not the payout ledger.
+    rbac.require_org_permission(current_user["id"], org_group_id, rbac.VIEW_PAYOUTS)
 
     supabase = get_supabase()
     result = (

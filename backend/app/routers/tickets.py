@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app import rbac
 from app.authz import require_org_scanner
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
@@ -133,7 +134,11 @@ def get_ticket(ticket_id: str, current_user: dict = Depends(get_current_user)):
         org_group_id = event.data[0]["org_group_id"] if event.data else None
         if not org_group_id:
             raise HTTPException(status_code=403, detail="Not your ticket")
-        require_org_scanner(current_user["id"], org_group_id)
+        rbac.require_org_permission(current_user["id"], org_group_id, rbac.VIEW_ATTENDEES)
+        # verify_code is the ticket's scan credential. Organizer staff may
+        # look a ticket up, but must not be handed the secret that admits
+        # its holder -- anyone with it could mint a working QR.
+        ticket = {k: v for k, v in ticket.items() if k not in ("verify_code", "policy_snapshot")}
 
     return ticket
 

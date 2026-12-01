@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app import rbac
 from app.authz import require_org_scanner
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
@@ -68,7 +69,11 @@ def gate_status(event_id: str, current_user: dict = Depends(get_current_user)):
 def _set_flag(event_id: str, user_id: str, column: str, on: bool) -> dict:
     supabase = get_supabase()
     event = _event_or_404(supabase, event_id)
-    require_org_scanner(user_id, event["org_group_id"])
+    # Releasing QR codes and closing the gate are organizer decisions. These
+    # were open to anyone who could scan, so the lowest role (the person
+    # holding the scanner) could reveal every code early -- the exact
+    # screenshot window the reveal switch exists to close.
+    rbac.require_org_permission(user_id, event["org_group_id"], rbac.MANAGE_GATE)
 
     value = datetime.now(timezone.utc).isoformat() if on else None
     supabase.table("events").update({column: value}).eq("id", event_id).execute()
@@ -105,7 +110,7 @@ def open_gate(event_id: str, current_user: dict = Depends(get_current_user)):
     cannot display is not a working gate."""
     supabase = get_supabase()
     event = _event_or_404(supabase, event_id)
-    require_org_scanner(current_user["id"], event["org_group_id"])
+    rbac.require_org_permission(current_user["id"], event["org_group_id"], rbac.MANAGE_GATE)
 
     now = datetime.now(timezone.utc).isoformat()
     patch = {"gate_opened_at": now}

@@ -231,7 +231,7 @@ def _provision_org(supabase, application: dict, approver_id: str) -> dict | None
         supabase.table("org_member_roles")
         .select("org_group_id")
         .eq("user_id", applicant_id)
-        .eq("role", "leader")
+        .in_("role", ["owner", "leader"])
         .execute()
     )
     if existing.data:
@@ -266,7 +266,7 @@ def _provision_org(supabase, application: dict, approver_id: str) -> dict | None
     supabase.table("org_member_roles").insert({
         "org_group_id": org["id"],
         "user_id": applicant_id,
-        "role": "leader",
+        "role": "owner",
         "granted_by": approver_id,
     }).execute()
 
