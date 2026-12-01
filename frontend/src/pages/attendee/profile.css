@@ -1,0 +1,19 @@
+/* Profile page — 375px first. */
+.profile-hero2 {
+  margin-top: calc(-1 * (var(--nav-height) + 32px));
+  padding: calc(var(--nav-height) + 40px) 0 28px;
+}
+.profile-hero2__row { display: flex; gap: 16px; align-items: flex-start; flex-direction: column; }
+@media (min-width: 560px) { .profile-hero2__row { flex-direction: row; align-items: center; gap: 24px; } }
+.profile-progress { margin-top: 24px; display: grid; gap: 8px; max-width: 520px; }
+.profile-progress .fx-progress { background: rgba(255, 255, 255, 0.14); }
+.profile-progress .fx-progress > i { background: var(--color-live); }
+
+.profile-layout { display: grid; gap: 28px; padding-block: 28px; }
+@media (min-width: 900px) { .profile-layout { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 40px; } }
+
+.profile-ticket { display: flex; align-items: center; gap: 12px; }
+.profile-ticket__meta { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; color: var(--fx-muted); font-size: var(--fx-text-small); }
+
+.profile-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.profile-shortcut { display: flex; align-items: center; gap: 10px; min-height: var(--fx-touch); padding: 12px 14px; font-weight: 650; font-size: var(--fx-text-small); }

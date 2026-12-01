@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app import rbac
 from app.authz import require_org_scanner
@@ -18,15 +18,25 @@ wallet_router = APIRouter(tags=["tickets"])
 
 
 @wallet_router.get("/users/me/tickets")
-def my_tickets(current_user: dict = Depends(get_current_user)):
+def my_tickets(
+    limit: int = Query(100, ge=1, le=300),
+    upcoming: bool = False,
+    current_user: dict = Depends(get_current_user),
+):
     """Every ticket the user currently holds, with the event and tier
-    inlined so the wallet renders in a single request."""
+    inlined so the wallet renders in a single request.
+
+    Bounded (it was not), and ``upcoming=true`` returns only tickets for
+    events that have not ended, soonest first -- what the profile page's
+    "next up" needs, without downloading the whole history.
+    """
     supabase = get_supabase()
     tickets = (
         supabase.table("tickets")
         .select("*")
         .eq("owner_id", current_user["id"])
         .order("created_at", desc=True)
+        .limit(limit)
         .execute()
     )
     if not tickets.data:
@@ -123,6 +133,14 @@ def my_tickets(current_user: dict = Depends(get_current_user)):
                 "price": float(tier.get("price") or 0),
             },
         })
+    if upcoming:
+        now = datetime.now(timezone.utc)
+        out = [
+            t for t in out
+            if t["status"] in ("issued",)
+            and (gate_service.event_end(events_by_id.get(t["event"]["id"]) or {}) or now) > now
+        ]
+        out.sort(key=lambda t: t["event"].get("start_date") or "")
     return out
 
 
