@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app import rbac
 from app.authz import require_org_manager, require_super_admin
@@ -104,17 +104,24 @@ def get_org_group(org_group_id: str, viewer: dict | None = Depends(get_current_u
 
 
 @router.get("/{org_group_id}/events")
-def list_org_events(org_group_id: str, current_user: dict = Depends(get_current_user)):
-    """All of an org's events, including drafts and non-public ones —
-    hence manager-gated, unlike the public GET /events."""
-    require_org_manager(current_user["id"], org_group_id)
+def list_org_events(
+    org_group_id: str,
+    limit: int = Query(100, ge=1, le=200),
+    current_user: dict = Depends(get_current_user),
+):
+    """All of an org's events, including drafts and non-public ones, for any
+    member -- the scanner role needs the list to find its event, and the
+    list carries no money. Capped (it was unbounded)."""
+    rbac.require_org_permission(current_user["id"], org_group_id, rbac.MEMBER)
 
     supabase = get_supabase()
     result = (
         supabase.table("events")
         .select("*")
         .eq("org_group_id", org_group_id)
+        .neq("status", "expired")
         .order("starts_at", desc=True)
+        .limit(limit)
         .execute()
     )
     return _enrich_events(supabase, result.data, current_user)
