@@ -1,0 +1,86 @@
+/* Gate scanner — black ground, big type, one-handed, readable in a dark hall.
+   System fonts only: the page must look right with no network at all. */
+.gate { --g-bg: #000; --g-fg: #f6f3ff; --g-dim: rgba(246, 243, 255, 0.68); --g-edge: rgba(255, 255, 255, 0.16);
+  --g-ok: #22c55e; --g-dup: #f59e0b; --g-no: #ef4444;
+  min-height: 100dvh; background: var(--g-bg); color: var(--g-fg);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.gate a, .gate button { font-family: inherit; }
+.gate--center { align-items: center; justify-content: center; padding: 24px 16px; }
+.gate-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); }
+.gate-muted { color: var(--g-dim); margin: 0; line-height: 1.5; }
+.gate-eyebrow { font: 700 0.75rem/1 ui-monospace, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: #d4ff3d; margin: 0; }
+.gate-error { color: #ff8a8a; margin: 0; font-weight: 600; }
+.gate-link { background: none; border: 0; color: #cdbfff; font-weight: 700; font-size: 0.9rem; min-height: 44px; padding: 0 8px; cursor: pointer; text-decoration: underline; }
+.gate-link:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.gate-card { width: min(440px, 100%); display: grid; gap: 16px; padding: 28px 22px; border: 1px solid var(--g-edge); border-radius: 22px; background: #0d0a14; }
+.gate-card h1 { margin: 0; font-size: 1.7rem; line-height: 1.15; letter-spacing: -0.02em; }
+.gate-input { width: 100%; min-height: 52px; padding: 0 16px; font-size: 1.1rem; color: var(--g-fg); background: #15101f; border: 1.5px solid var(--g-edge); border-radius: 14px; }
+.gate-input:focus { outline: none; border-color: #d4ff3d; box-shadow: 0 0 0 3px rgba(212, 255, 61, 0.25); }
+.gate-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: #15101f; border-radius: 14px; }
+.gate-seg button { min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--g-dim); font-weight: 700; cursor: pointer; }
+.gate-seg button[aria-pressed="true"] { background: var(--g-fg); color: #000; }
+
+/* ---- top bar & banners ---- */
+.gate-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--g-edge); }
+.gate-bar__title { display: grid; min-width: 0; }
+.gate-bar__title strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 1.05rem; }
+.gate-bar__title span { color: var(--g-dim); font-size: 0.85rem; }
+.gate-pill { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 999px; font-weight: 700; font-size: 0.85rem; }
+.gate-pill i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.gate-pill--on { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+.gate-pill--off { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+.gate-banner { margin: 0; padding: 10px 16px; font-size: 0.9rem; line-height: 1.4; font-weight: 600; }
+.gate-banner--info { background: rgba(245, 158, 11, 0.14); color: #fcd34d; }
+.gate-banner--warn { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+.gate-banner--btn { width: 100%; text-align: left; border: 0; cursor: pointer; min-height: 44px; }
+
+/* ---- viewfinder ---- */
+.gate-stage { position: relative; flex: 1 1 auto; min-height: 46dvh; background: #07040c; overflow: hidden; }
+.gate-camera, .gate-camera video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.gate-camera__msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; margin: 0; color: var(--g-dim); line-height: 1.5; }
+.gate-camera__frame { position: absolute; inset: 0; margin: auto; width: min(68vw, 300px); height: min(68vw, 300px); pointer-events: none; }
+.gate-camera__frame i { position: absolute; width: 36px; height: 36px; border: 4px solid #d4ff3d; }
+.gate-camera__frame i:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; border-radius: 12px 0 0 0; }
+.gate-camera__frame i:nth-child(2) { top: 0; right: 0; border-left: 0; border-bottom: 0; border-radius: 0 12px 0 0; }
+.gate-camera__frame i:nth-child(3) { bottom: 0; left: 0; border-right: 0; border-top: 0; border-radius: 0 0 0 12px; }
+.gate-camera__frame i:nth-child(4) { bottom: 0; right: 0; border-left: 0; border-top: 0; border-radius: 0 0 12px 0; }
+.gate-camera__frame span { position: absolute; left: 6%; right: 6%; height: 2px; background: #d4ff3d; box-shadow: 0 0 12px #d4ff3d; animation: gate-sweep 2.2s ease-in-out infinite; }
+@keyframes gate-sweep { 0%, 100% { top: 6%; } 50% { top: 92%; } }
+.gate-camera__torch { position: absolute; right: 14px; bottom: 14px; min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1.5px solid var(--g-edge); background: rgba(0, 0, 0, 0.6); color: var(--g-fg); font-weight: 700; cursor: pointer; }
+.gate-camera__torch[aria-pressed="true"] { background: #d4ff3d; color: #000; }
+
+/* ---- verdict: legible from arm's length ---- */
+.gate-result { position: absolute; inset: 0; z-index: 5; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center;
+  border: 0; width: 100%; color: #fff; cursor: pointer; animation: gate-flash 160ms ease-out; }
+.gate-result--ok { background: var(--g-ok); color: #052e16; }
+.gate-result--dup { background: var(--g-dup); color: #3b2300; }
+.gate-result--no { background: var(--g-no); color: #fff; }
+.gate-result__glyph { font-size: clamp(4rem, 22vw, 7rem); line-height: 1; font-weight: 800; }
+.gate-result__title { font-size: clamp(1.6rem, 7vw, 2.4rem); line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; }
+.gate-result__name { font-size: 1.5rem; font-weight: 700; }
+.gate-result__meta { font-size: 1.1rem; font-weight: 600; opacity: 0.85; }
+.gate-result__detail { font-size: 1.05rem; max-width: 30ch; line-height: 1.35; }
+.gate-result__hint { margin-top: 10px; font-size: 0.8rem; opacity: 0.75; font-weight: 600; }
+@keyframes gate-flash { from { opacity: 0; transform: scale(1.02); } }
+
+/* ---- lower panel ---- */
+.gate-stats { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--g-edge); }
+.gate-stats > * { display: grid; gap: 2px; justify-items: center; padding: 12px 6px; background: none; border: 0; border-right: 1px solid var(--g-edge); color: inherit; min-height: 64px; }
+.gate-stats > *:last-child { border-right: 0; }
+.gate-stats button { cursor: pointer; }
+.gate-stats button:disabled { cursor: default; }
+.gate-stats b { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.gate-stats span { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--g-dim); font-weight: 700; }
+.gate-warn { color: #fbbf24; }
+.gate-manual { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--g-edge); }
+.gate-manual .fx-btn { --btn-edge: var(--g-edge); color: var(--g-fg); }
+.gate-notices { list-style: none; margin: 0; padding: 0 16px 8px; display: grid; gap: 8px; font-size: 0.9rem; max-height: 30dvh; overflow: auto; }
+.gate-notices li { padding: 10px 12px; border-radius: 10px; background: #15101f; line-height: 1.4; }
+.gate-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px 10px; color: var(--g-dim); font-size: 0.8rem; flex-wrap: wrap; }
+
+@media (min-width: 900px) {
+  .gate--scan { max-width: 560px; margin-inline: auto; width: 100%; border-inline: 1px solid var(--g-edge); }
+}
+@media (prefers-reduced-motion: reduce) { .gate-camera__frame span, .gate-result { animation: none; } }

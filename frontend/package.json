@@ -7,9 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
+    "test": "node --test src/pages/gate/gate.test.mjs src/pages/gate/sw.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@noble/ed25519": "^2.2.3",
     "@tanstack/react-query": "^5.101.4",
     "@tanstack/react-query-devtools": "^5.101.4",
     "axios": "^1.19.0",

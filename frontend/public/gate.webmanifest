@@ -1,0 +1,14 @@
+{
+  "name": "Festify Gate Scanner",
+  "short_name": "Festify Gate",
+  "description": "Scan tickets at the gate. Works with no connection and syncs when it returns.",
+  "start_url": "/gate",
+  "scope": "/gate",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    { "src": "/gate-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
