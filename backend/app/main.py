@@ -1,10 +1,13 @@
+import asyncio
 import logging
 import re
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app import jobs
 from app.core.config import settings
 from app.routers import (
     auth,
@@ -23,6 +26,7 @@ from app.routers import (
     gate_links,
     health,
     hype_reviews,
+    internal_jobs,
     media,
     notifications,
     org_groups,
@@ -46,7 +50,18 @@ from app.routers import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Festify API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    task = None
+    if settings.expiry_job_enabled:
+        task = asyncio.create_task(jobs.expiry_loop())
+    yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(title="Festify API", lifespan=lifespan)
 
 # Browsers block cross-origin calls unless the API says otherwise, so the
 # Vercel frontend cannot reach this API at all without these headers.
@@ -132,6 +147,7 @@ app.include_router(media.router)
 app.include_router(media.maintenance_router)
 app.include_router(wishlist.router)
 app.include_router(gate.router)
+app.include_router(internal_jobs.router)
 app.include_router(gate_links.router)
 app.include_router(gate_api.router)
 app.include_router(prime_pass.router)

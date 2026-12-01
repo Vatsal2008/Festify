@@ -161,15 +161,16 @@ CREATE INDEX IF NOT EXISTS idx_tickets_verify_prefix     ON tickets (verify_code
 CREATE INDEX IF NOT EXISTS idx_orders_buyer_created ON orders (buyer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_event_status  ON orders (event_id, status);
 
-CREATE INDEX IF NOT EXISTS idx_event_hypes_event    ON event_hypes (event_id);
+-- event_hypes (PK event_id, user_id) and event_reviews (UNIQUE event_id,
+-- user_id) already lead with event_id, so only the user-side lookups need
+-- an index. org_member_roles gets its (org, user) index from 0010's unique
+-- constraint.
 CREATE INDEX IF NOT EXISTS idx_event_hypes_user     ON event_hypes (user_id);
-CREATE INDEX IF NOT EXISTS idx_event_reviews_event  ON event_reviews (event_id);
 CREATE INDEX IF NOT EXISTS idx_event_wishlist_user  ON event_wishlist (user_id);
 CREATE INDEX IF NOT EXISTS idx_event_wishlist_event ON event_wishlist (event_id);
 CREATE INDEX IF NOT EXISTS idx_org_follows_user     ON org_follows (user_id);
 CREATE INDEX IF NOT EXISTS idx_org_follows_org      ON org_follows (org_group_id);
 CREATE INDEX IF NOT EXISTS idx_org_member_roles_user ON org_member_roles (user_id);
-CREATE INDEX IF NOT EXISTS idx_org_member_roles_org  ON org_member_roles (org_group_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_org_payouts_org       ON org_payouts (org_group_id, created_at DESC);
 
 -- Tables that exist in production but are not in these migrations (their
@@ -207,11 +208,26 @@ LANGUAGE sql STABLE AS $$
    GROUP BY t.ticket_tier_id;
 $$;
 
+-- Tickets sold and money taken per event, for the organizer dashboard.
+-- price_paid is what the buyer was actually charged, so it already reflects
+-- coupons and bulk discounts that tier.price does not.
+CREATE OR REPLACE FUNCTION event_sales_totals(p_event_ids uuid[])
+RETURNS TABLE (event_id uuid, tickets_sold bigint, revenue numeric)
+LANGUAGE sql STABLE AS $$
+  SELECT t.event_id, count(*), COALESCE(sum(t.price_paid), 0)
+    FROM tickets t
+   WHERE t.event_id = ANY (p_event_ids)
+     AND t.status IN ('issued','scanned','used','expired','theft_reported')
+   GROUP BY t.event_id;
+$$;
+
 -- These run with the service role only. Without the REVOKE, PostgREST would
 -- expose them to anyone holding the public anon key.
 REVOKE ALL ON FUNCTION event_review_stats(uuid[])    FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION tier_sold_counts(uuid[])      FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION event_sales_totals(uuid[])    FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION refresh_event_price_range(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION event_review_stats(uuid[])    TO service_role;
 GRANT EXECUTE ON FUNCTION tier_sold_counts(uuid[])      TO service_role;
+GRANT EXECUTE ON FUNCTION event_sales_totals(uuid[])    TO service_role;
 GRANT EXECUTE ON FUNCTION refresh_event_price_range(uuid) TO service_role;
