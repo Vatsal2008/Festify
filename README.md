@@ -144,6 +144,7 @@ from Render Cron or GitHub Actions.
 cd backend && pip install -r requirements-dev.txt && python -m pytest   # API (in-memory Supabase fake)
 cd frontend && npm test                                                  # scanner: QR interop, decisions, service worker
 cd scripts/db-check && npm install && npm run check                      # every migration on a real PostgreSQL (PGlite)
+node scripts/db-check/replica_check.mjs live-schema.json                 # ...and on a replica of a live project's structure (see the script header)
 ```
 
 `python backend/scripts/dev_fake_server.py` runs the API on an in-memory

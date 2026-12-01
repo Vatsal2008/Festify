@@ -19,6 +19,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.resolve(here, '../../supabase/migrations');
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
 
+// DBCHECK_TRGM_SCHEMA=public  runs the "pg_trgm already lives in public" case.
+const TRGM_SCHEMA = process.env.DBCHECK_TRGM_SCHEMA === 'public' ? 'public' : 'extensions';
+console.log(`pg_trgm schema under test: ${TRGM_SCHEMA}`);
 const db = new PGlite({ extensions: { pg_trgm } });
 let failures = 0;
 let passed = 0;
@@ -57,7 +60,18 @@ await db.exec(`
     event_id uuid REFERENCES events(id),
     storage_path text, status text DEFAULT 'active', placement text, sort_order int DEFAULT 0, kind text DEFAULT 'image'
   );
+  -- The live project has this column; the repo's 0001 may not.
+  ALTER TABLE ticket_theft_reports ADD COLUMN IF NOT EXISTS replacement_ticket_id uuid REFERENCES tickets(id);
+
+  -- Production's CHECK constraints predate the migration folder and need not
+  -- carry the names 0001 gave them. Rename them to something else: a
+  -- migration that DROPs a guessed name would silently leave them in place.
+  ALTER TABLE events           RENAME CONSTRAINT events_status_check          TO chk_legacy_event_state;
+  ALTER TABLE tickets          RENAME CONSTRAINT tickets_status_check         TO chk_legacy_ticket_state;
+  ALTER TABLE org_member_roles RENAME CONSTRAINT org_member_roles_role_check  TO chk_legacy_member_role;
 `);
+// Older Supabase projects installed pg_trgm into `public`, not `extensions`.
+if (TRGM_SCHEMA === 'public') await db.exec('CREATE EXTENSION pg_trgm WITH SCHEMA public');
 
 // Legacy-shaped data, so the migrations have something to transform.
 const U = {}; for (const n of ['ow', 'mg', 'ck', 'buyer', 'buyer2']) U[n] = (await one(`INSERT INTO users(email) VALUES ($1) RETURNING id`, [`${n}@x.test`])).id;
@@ -234,6 +248,44 @@ await check('the aggregate and the payout ledger survive the delete', async () =
   eq((await one(`SELECT count(*)::int AS n FROM event_history WHERE event_id=$1`, [PAST])).n, 1, 'event_history was deleted with the event');
   const p = await one(`SELECT order_id, net_amount::int AS net FROM org_payouts WHERE org_group_id=$1`, [ORG]);
   eq(p, { order_id: null, net: 180 }, 'payout row must survive with its order link cleared');
+});
+
+await check('differently-named legacy CHECK constraints were replaced, not left behind', async () => {
+  const left = await q(`SELECT conrelid::regclass::text AS t, conname FROM pg_constraint
+    WHERE contype='c' AND conname LIKE 'chk_legacy_%'`);
+  eq(left, [], 'old constraints still present');
+  await db.query(`INSERT INTO events(org_group_id,title,starts_at,status,category) VALUES ($1,'Exp', now(),'expired','Music')`, [ORG]);
+  await rejects(`INSERT INTO events(org_group_id,title,starts_at,status,category) VALUES ('${ORG}','Bad', now(),'nonsense','Music')`, 'events.status accepts anything');
+  const live = (await q(`SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid='events'::regclass AND contype='c' AND pg_get_constraintdef(oid) ~ '\\mstatus\\M'`))[0].n;
+  eq(live, 1, 'exactly one status CHECK on events');
+});
+
+await check('foreign-key delete rules: cascade by default, SET NULL for the three references that must not cascade', async () => {
+  const rule = async (table, col) => (await one(
+    `SELECT c.confdeltype AS d FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=c.conkey[1]
+      WHERE c.contype='f' AND c.conrelid=$1::regclass AND a.attname=$2`, [table, col])).d;
+  eq(await rule('tickets', 'event_id'), 'c', 'tickets.event_id');
+  eq(await rule('ticket_scans', 'ticket_id'), 'c', 'ticket_scans.ticket_id');
+  eq(await rule('event_hypes', 'event_id'), 'c', 'event_hypes.event_id');
+  eq(await rule('org_payouts', 'order_id'), 'n', 'org_payouts.order_id');
+  eq(await rule('orders', 'captain_ticket_id'), 'n', 'orders.captain_ticket_id');
+  eq(await rule('ticket_theft_reports', 'replacement_ticket_id'), 'n', 'ticket_theft_reports.replacement_ticket_id');
+});
+
+await check('deleting one ticket does not delete its order, or the order\'s other tickets', async () => {
+  const ev2 = (await one(`INSERT INTO events(org_group_id,title,starts_at,status,category) VALUES ($1,'Solo', now() + interval '1 day','live','Music') RETURNING id`, [ORG])).id;
+  const tr = await tier(ev2, 10, 'T');
+  const o = (await one(`INSERT INTO orders(event_id,buyer_id,quantity,total_amount,status) VALUES ($1,$2,2,20,'paid') RETURNING id`, [ev2, U.buyer])).id;
+  const mk = async () => (await one(`INSERT INTO tickets(event_id,ticket_tier_id,order_id,owner_id,verify_code,status) VALUES ($1,$2,$3,$4,md5(random()::text),'issued') RETURNING id`, [ev2, tr, o, U.buyer])).id;
+  const captain = await mk(); const other = await mk();
+  await db.query(`UPDATE orders SET captain_ticket_id=$1 WHERE id=$2`, [captain, o]);
+  await db.query(`DELETE FROM tickets WHERE id=$1`, [captain]);
+  const order = await one(`SELECT captain_ticket_id FROM orders WHERE id=$1`, [o]);
+  truthy(order, 'the order was deleted along with the captain ticket');
+  eq(order.captain_ticket_id, null, 'captain pointer should be cleared');
+  eq((await one(`SELECT count(*)::int AS n FROM tickets WHERE id=$1`, [other])).n, 1, 'the order\'s other ticket was deleted');
+  await db.query(`DELETE FROM events WHERE id=$1`, [ev2]);   // a purge still removes the lot
+  eq((await one(`SELECT count(*)::int AS n FROM orders WHERE id=$1`, [o])).n, 0, 'purge left the order behind');
 });
 
 await check('re-running 0009-0012 is harmless', async () => {

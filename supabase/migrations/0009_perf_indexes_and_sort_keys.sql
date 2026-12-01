@@ -19,7 +19,22 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
 -- ----------------------------------------------------------------------------
 -- 1. events: 'expired' state and derived columns
 -- ----------------------------------------------------------------------------
-ALTER TABLE events DROP CONSTRAINT IF EXISTS events_status_check;
+-- Drop every CHECK on events that mentions `status`, whatever it is called.
+-- 0001 names it events_status_check, but production's DDL predates the
+-- migration folder and its constraint names are not guaranteed to match;
+-- DROP ... IF EXISTS on a guessed name would silently leave the old
+-- constraint in place and 'expired' would then be rejected at runtime.
+DO $$
+DECLARE c record;
+BEGIN
+  FOR c IN
+    SELECT conname FROM pg_constraint
+     WHERE conrelid = 'public.events'::regclass AND contype = 'c'
+       AND pg_get_constraintdef(oid) ~ '\mstatus\M'
+  LOOP
+    EXECUTE format('ALTER TABLE public.events DROP CONSTRAINT %I', c.conname);
+  END LOOP;
+END $$;
 ALTER TABLE events ADD CONSTRAINT events_status_check CHECK (status IN (
   'draft','pending','live','early_access','on_sale',
   'sold_out','ongoing','completed','postponed','cancelled','expired'
@@ -141,9 +156,18 @@ CREATE INDEX IF NOT EXISTS idx_events_org_start      ON events (org_group_id, st
 CREATE INDEX IF NOT EXISTS idx_events_to_expire ON events (effective_end) WHERE status <> 'expired';
 CREATE INDEX IF NOT EXISTS idx_events_to_purge  ON events (expired_at)    WHERE status = 'expired';
 
--- Search: ILIKE '%term%' on title and venue.
-CREATE INDEX IF NOT EXISTS idx_events_title_trgm ON events USING gin (title extensions.gin_trgm_ops);
-CREATE INDEX IF NOT EXISTS idx_events_venue_trgm ON events USING gin (venue extensions.gin_trgm_ops);
+-- Search: ILIKE '%term%' on title and venue. The operator class lives in
+-- whichever schema pg_trgm was installed into (`extensions` on current
+-- Supabase projects, `public` on older ones), so look it up.
+DO $$
+DECLARE trgm_schema text;
+BEGIN
+  SELECT n.nspname INTO trgm_schema
+    FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+   WHERE e.extname = 'pg_trgm';
+  EXECUTE format('CREATE INDEX IF NOT EXISTS idx_events_title_trgm ON events USING gin (title %I.gin_trgm_ops)', trgm_schema);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS idx_events_venue_trgm ON events USING gin (venue %I.gin_trgm_ops)', trgm_schema);
+END $$;
 
 -- ----------------------------------------------------------------------------
 -- 3. Indexes on the tables every list joins against
@@ -231,3 +255,7 @@ GRANT EXECUTE ON FUNCTION event_review_stats(uuid[])    TO service_role;
 GRANT EXECUTE ON FUNCTION tier_sold_counts(uuid[])      TO service_role;
 GRANT EXECUTE ON FUNCTION event_sales_totals(uuid[])    TO service_role;
 GRANT EXECUTE ON FUNCTION refresh_event_price_range(uuid) TO service_role;
+
+-- Make PostgREST see the new columns and functions at once instead of on its
+-- next schema-cache refresh (until then the API would get PGRST202/204).
+NOTIFY pgrst, 'reload schema';

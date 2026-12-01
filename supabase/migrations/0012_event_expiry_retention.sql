@@ -16,7 +16,18 @@
 -- 0001 allowed only issued | scanned | expired, yet the theft flow writes
 -- revoked and theft_reported and the wallet reads used and cancelled. The
 -- widened list matches what the application actually does.
-ALTER TABLE tickets DROP CONSTRAINT IF EXISTS tickets_status_check;
+-- Drop every CHECK that mentions `status`, whatever production named it.
+DO $$
+DECLARE c record;
+BEGIN
+  FOR c IN
+    SELECT conname FROM pg_constraint
+     WHERE conrelid = 'public.tickets'::regclass AND contype = 'c'
+       AND pg_get_constraintdef(oid) ~ '\mstatus\M'
+  LOOP
+    EXECUTE format('ALTER TABLE public.tickets DROP CONSTRAINT %I', c.conname);
+  END LOOP;
+END $$;
 ALTER TABLE tickets ADD CONSTRAINT tickets_status_check CHECK (status IN (
   'issued', 'scanned', 'used', 'expired', 'cancelled', 'revoked', 'theft_reported'
 ));
@@ -151,19 +162,35 @@ GRANT EXECUTE ON FUNCTION expire_finished_events(timestamptz) TO service_role;
 -- ones that already say SET NULL or CASCADE keep their behaviour, and the
 -- block is safe to re-run.
 --
--- org_payouts is the one exception: it is the financial ledger. Its order
--- reference is relaxed to SET NULL so the rows survive the order's
--- deletion; their totals are also captured in event_history.
+-- Three references are SET NULL instead, because deleting the referenced row
+-- must not delete the referrer:
+--   org_payouts.order_id             the financial ledger: rows survive the
+--                                    order's deletion (totals are also kept
+--                                    in event_history);
+--   orders.captain_ticket_id         a pointer from an order to one of its
+--                                    own tickets; CASCADE here would let
+--                                    deleting a single ticket delete the
+--                                    whole order and every ticket in it;
+--   ticket_theft_reports.replacement_ticket_id
+--                                    same shape: a report points at its
+--                                    replacement ticket.
+-- (On a purge all of these rows go anyway, via their own event link.)
+-- A SET NULL rule on a NOT NULL column would fail, so that case falls back
+-- to CASCADE rather than aborting the migration.
 DO $$
 DECLARE
   r record;
+  action text;
 BEGIN
   FOR r IN
     SELECT c.conname,
            c.conrelid::regclass  AS child,
-           c.conrelid            AS child_oid,
+           (c.conrelid::regclass)::text AS child_name,
+           a.attname             AS col,
+           a.attnotnull          AS not_null,
            pg_get_constraintdef(c.oid) AS def
       FROM pg_constraint c
+      JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
      WHERE c.contype = 'f'
        AND c.confdeltype = 'a'
        AND c.confrelid IN (
@@ -173,20 +200,23 @@ BEGIN
          'public.ticket_tiers'::regclass
        )
   LOOP
-    IF r.child_oid = 'public.org_payouts'::regclass THEN
-      EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', r.child, r.conname);
-      EXECUTE format(
-        'ALTER TABLE %s ADD CONSTRAINT %I %s',
-        r.child, r.conname,
-        regexp_replace(r.def, '(REFERENCES [^()]+\([^)]*\))', '\1 ON DELETE SET NULL')
-      );
+    IF (regexp_replace(r.child_name, '^public\.', ''), r.col) IN (
+         ('org_payouts', 'order_id'),
+         ('orders', 'captain_ticket_id'),
+         ('ticket_theft_reports', 'replacement_ticket_id')
+       ) AND NOT r.not_null THEN
+      action := 'SET NULL';
     ELSE
-      EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', r.child, r.conname);
-      EXECUTE format(
-        'ALTER TABLE %s ADD CONSTRAINT %I %s',
-        r.child, r.conname,
-        regexp_replace(r.def, '(REFERENCES [^()]+\([^)]*\))', '\1 ON DELETE CASCADE')
-      );
+      action := 'CASCADE';
     END IF;
+
+    EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', r.child, r.conname);
+    EXECUTE format(
+      'ALTER TABLE %s ADD CONSTRAINT %I %s',
+      r.child, r.conname,
+      regexp_replace(r.def, '(REFERENCES [^()]+\([^)]*\))', '\1 ON DELETE ' || action)
+    );
   END LOOP;
 END $$;
+
+NOTIFY pgrst, 'reload schema';

@@ -93,3 +93,5 @@ CREATE INDEX IF NOT EXISTS idx_scan_conflicts_event ON scan_conflicts (event_id,
 
 ALTER TABLE scan_conflicts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON scan_conflicts FROM anon, authenticated;
+
+NOTIFY pgrst, 'reload schema';

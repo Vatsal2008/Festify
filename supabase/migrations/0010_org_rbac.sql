@@ -16,7 +16,19 @@
 -- this migration; the API also accepts the legacy names, so a short window
 -- of overlap is harmless.
 
-ALTER TABLE org_member_roles DROP CONSTRAINT IF EXISTS org_member_roles_role_check;
+-- Drop every CHECK that mentions `role`, whatever production named it (see
+-- the note in 0009 about constraint names).
+DO $$
+DECLARE c record;
+BEGIN
+  FOR c IN
+    SELECT conname FROM pg_constraint
+     WHERE conrelid = 'public.org_member_roles'::regclass AND contype = 'c'
+       AND pg_get_constraintdef(oid) ~ '\mrole\M'
+  LOOP
+    EXECUTE format('ALTER TABLE public.org_member_roles DROP CONSTRAINT %I', c.conname);
+  END LOOP;
+END $$;
 
 UPDATE org_member_roles SET role = 'owner'    WHERE role = 'leader';
 UPDATE org_member_roles SET role = 'security' WHERE role = 'ticket_checker';
@@ -55,3 +67,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_org_member_roles_member
 -- RLS is the backstop that keeps the public anon key from reading anything.
 ALTER TABLE org_member_roles ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON org_member_roles FROM anon, authenticated;
+
+NOTIFY pgrst, 'reload schema';
