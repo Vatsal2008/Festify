@@ -1,1 +1,1 @@
-﻿{"name":"festify-db-check","private":true,"type":"module","scripts":{"check":"node check_migrations.mjs"},"devDependencies":{"@electric-sql/pglite":"^0.3.0"}}
+{"name":"festify-db-check","private":true,"type":"module","scripts":{"check":"node check_migrations.mjs"},"devDependencies":{"@electric-sql/pglite":"^0.3.0"}}
