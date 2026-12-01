@@ -349,8 +349,7 @@ async def checkins_stream(event_id: str, request: Request, current_user: dict = 
     async def events():
         sentinel = object()
         last = sentinel
-        idle = 0
-        started = time.monotonic()
+        started = last_sent = time.monotonic()
         while time.monotonic() - started < STREAM_MAX_SECONDS:
             if await request.is_disconnected():
                 return
@@ -360,12 +359,13 @@ async def checkins_stream(event_id: str, request: Request, current_user: dict = 
                     lambda: checkin_snapshot(get_supabase(), _reload(event_id) or event)
                 )
                 yield f"event: snapshot\ndata: {json.dumps(fresh, default=str)}\n\n"
-                last, idle = version, 0
-            else:
-                idle += STREAM_POLL_SECONDS
-                if idle >= STREAM_KEEPALIVE_SECONDS:
-                    yield ": keepalive\n\n"
-                    idle = 0
+                last, last_sent = version, time.monotonic()
+            elif time.monotonic() - last_sent >= STREAM_KEEPALIVE_SECONDS:
+                # Real elapsed time, not a count of polls: a loop that takes
+                # longer than STREAM_POLL_SECONDS must not stretch the interval
+                # past what a proxy's idle timeout allows.
+                yield ": keepalive\n\n"
+                last_sent = time.monotonic()
             await asyncio.sleep(STREAM_POLL_SECONDS)
 
     return StreamingResponse(

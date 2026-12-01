@@ -1,6 +1,6 @@
 # Upgrade summary
 
-Branch `upgrade/perf-rbac-gate-expiry`, 15 commits, one concern each. Nothing
+Branch `upgrade/perf-rbac-gate-expiry`, 16 commits, one concern each. Nothing
 has been pushed or deployed. Read **"Before you deploy"** first.
 
 What was verified, and how:

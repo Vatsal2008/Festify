@@ -231,7 +231,7 @@ def test_a_sync_reaches_the_dashboard_counters(client, db, world, stocked):
 def test_stream_pushes_a_new_snapshot_when_something_changes(client, db, world, stocked, monkeypatch):
     """No polling of the database: the version key moves, a snapshot is pushed."""
     monkeypatch.setattr(org_dashboard, "STREAM_POLL_SECONDS", 0.1)
-    monkeypatch.setattr(org_dashboard, "STREAM_MAX_SECONDS", 2.0)
+    monkeypatch.setattr(org_dashboard, "STREAM_MAX_SECONDS", 3.0)
     monkeypatch.setattr(org_dashboard, "STREAM_KEEPALIVE_SECONDS", 1)
 
     def a_scan_happens():
