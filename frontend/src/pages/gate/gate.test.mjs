@@ -6,8 +6,13 @@
 // two ever disagree about the format, every ticket would be rejected at the
 // gate -- this is the test that says so before an event does.
 //
-// To regenerate the fixture (key = bytes 0..31, base64url):
-//   QR_SIGNING_PRIVATE_KEY=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8 python -c "
+// The signing key behind TOKEN is a throwaway: the 32 bytes 0, 1, 2 ... 31.
+// It exists only to make this fixture reproducible and signs nothing real.
+// To regenerate the fixture, from backend/ (the key is built in the command,
+// so no key literal is stored in this repository):
+//   python -c "
+//   import base64, os
+//   os.environ['QR_SIGNING_PRIVATE_KEY'] = base64.urlsafe_b64encode(bytes(range(32))).decode()
 //   from app.core import qr_signing as q
 //   print(q.sign_ticket(ticket_id='11111111-1111-1111-1111-111111111111',
 //     event_id='22222222-2222-2222-2222-222222222222', tier_name='General',
