@@ -540,3 +540,12 @@
 
 .tg__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; }
 .tg__note { font-family: var(--font-body); font-size: var(--text-body-sm); color: rgba(22, 16, 31, 0.68); }
+
+/* Replaces two framer-motion wrappers: the locked-QR pulse and the QR
+   frame's entrance. CSS keeps framer-motion out of the code every
+   discovery page loads. */
+.qr-locked__pulse { animation: qr-pulse 2.4s ease-in-out infinite; }
+@keyframes qr-pulse { 50% { opacity: 0.45; } }
+.qr-display__frame--enter { animation: qr-enter 450ms cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes qr-enter { from { opacity: 0; transform: scale(0.94); } }
+@media (prefers-reduced-motion: reduce) { .qr-locked__pulse, .qr-display__frame--enter { animation: none; } }

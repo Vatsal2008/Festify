@@ -11,7 +11,10 @@
      face: verify codes, timestamps, "LIVE" tags, prices.
    ========================================================= */
 
-@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..800&family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=Space+Mono:wght@400;700&display=swap');
+/* The font stylesheet is loaded from <link> tags in index.html, not from an
+   @import here. An @import inside a bundled stylesheet is discovered only
+   after that stylesheet has downloaded and parsed, which put the font
+   request at the end of a serial chain and delayed first text paint. */
 
 :root {
   /* ── Font Families ── */

@@ -15,6 +15,11 @@ export const authApi = {
 // ── events ────────────────────────────────────────────────────────
 export const eventsApi = {
   list: (params = {}) => api.get('/events', { params }).then(r => r.data),
+  // Cursor-paginated discovery feed: { items, next_cursor }. The server
+  // caches the public part, so this is cheap to call per section.
+  feed: (params = {}) => api.get('/events/feed', { params }).then(r => r.data),
+  // Instant-search suggestions: a handful of lean rows.
+  suggest: (q, signal) => api.get('/events/suggest', { params: { q }, signal }).then(r => r.data),
   get: (id) => api.get(`/events/${id}`).then(r => r.data),
   create: (body) => api.post('/events', body).then(r => r.data),
   tiers: (id) => api.get(`/events/${id}/tiers`).then(r => r.data),
@@ -116,6 +121,8 @@ export const ticketsApi = {
 
 // ── me ────────────────────────────────────────────────────────────
 export const meApi = {
+  // `upcoming` returns only tickets for events that have not ended, soonest first.
+  tickets: (params = {}) => api.get('/users/me/tickets', { params }).then(r => r.data),
   wishlist: () => api.get('/users/me/wishlist').then(r => r.data),
   following: () => api.get('/users/me/following').then(r => r.data),
   reviews: () => api.get('/users/me/reviews').then(r => r.data),
@@ -179,6 +186,24 @@ export const bulkApi = {
   create: (body) => api.post('/bulk-purchase-requests', body).then(r => r.data),
   review: (id, approve) =>
     api.post(`/bulk-purchase-requests/${id}/review`, { approve }).then(r => r.data),
+};
+
+// ── organizer dashboard (role-aware) ──────────────────────────────
+// Every response is already shaped for the caller's role by the server;
+// the UI renders what arrives and does not decide what a role may see.
+export const orgDashboardApi = {
+  dashboard: (orgId) => api.get(`/org-groups/${orgId}/dashboard`).then(r => r.data),
+  attendees: (eventId, params = {}) => api.get(`/events/${eventId}/attendees`, { params }).then(r => r.data),
+  sales: (eventId) => api.get(`/events/${eventId}/sales`).then(r => r.data),
+  checkins: (eventId) => api.get(`/events/${eventId}/checkins`).then(r => r.data),
+  ackAlert: (eventId, alertId) => api.post(`/events/${eventId}/scan-conflicts/${alertId}/ack`).then(r => r.data),
+  gateLinks: (eventId) => api.get(`/events/${eventId}/gate-links`).then(r => r.data),
+  createGateLink: (eventId, body) => api.post(`/events/${eventId}/gate-links`, body).then(r => r.data),
+  revokeGateLink: (eventId, linkId) => api.delete(`/events/${eventId}/gate-links/${linkId}`).then(r => r.data),
+  team: (orgId) => api.get(`/org-groups/${orgId}/members`).then(r => r.data),
+  addMember: (orgId, body) => api.post(`/org-groups/${orgId}/team`, body).then(r => r.data),
+  changeRole: (orgId, memberId, role) => api.patch(`/org-groups/${orgId}/team/${memberId}`, { role }).then(r => r.data),
+  removeMember: (orgId, memberId) => api.delete(`/org-groups/${orgId}/team/${memberId}`).then(r => r.data),
 };
 
 // ── organizer applications / admin ────────────────────────────────

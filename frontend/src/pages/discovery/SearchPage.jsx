@@ -1,126 +1,152 @@
-// pages/discovery/SearchPage.jsx — server-side search, filter and sort
-import { useState, useEffect } from 'react';
+// pages/discovery/SearchPage.jsx — instant, filterable, infinitely scrolling.
+//
+//   * Results update as you type (debounced) -- no Search button needed.
+//   * Suggestions appear under the box; arrow keys + Enter work; "/" focuses it.
+//   * Cursor pagination: pages append as you scroll, and the previous
+//     results stay on screen while a refinement loads (no flash to a spinner).
+//   * Phone: category chips scroll sideways, sort opens in a bottom sheet.
+//   * State lives in the URL, so every search is shareable and Back works.
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import { PageShell, CanvasBand } from '@/components/layout';
+import { useInfiniteQuery, keepPreviousData } from '@tanstack/react-query';
+import { PageShell } from '@/components/layout';
 import { EventCard } from '@/components/domain';
-import { Tag, Input, RevealGrid, QueryBoundary } from '@/components/primitives';
 import { eventsApi } from '@/lib/api/endpoints';
-import { queryKeys } from '@/constants/queryKeys';
-import '@/pages/pages.css';
+import { useAuth } from '@/lib/auth/AuthContext';
+import { Btn, Chip, Container, EmptyState, ErrorState, EventGridSkeleton, Segmented, Sheet, useDebounced, useSentinel } from '@/ui';
+import SearchBox from '@/features/discovery/SearchBox';
+import '@/features/discovery/discovery.css';
 
-const CATEGORIES = [
-  'All', 'Hackathon', 'Cultural', 'Music', 'Sports',
-  'Talk', 'Workshop', 'Party', 'Comedy', 'Theatre',
-];
-
-const SORT_OPTIONS = [
+const CATEGORIES = ['All', 'Hackathon', 'Cultural', 'Music', 'Sports', 'Talk', 'Workshop', 'Party', 'Comedy', 'Theatre'];
+const SORTS = [
   { id: 'trending', label: 'Trending' },
-  { id: 'date', label: 'Date' },
-  { id: 'price-asc', label: 'Price: Low → High' },
-  { id: 'price-desc', label: 'Price: High → Low' },
+  { id: 'date', label: 'Soonest' },
+  { id: 'price-asc', label: 'Price ↑' },
+  { id: 'price-desc', label: 'Price ↓' },
 ];
+const SORT_LABEL = Object.fromEntries(SORTS.map((s) => [s.id, s.label]));
 
 export default function SearchPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [input, setInput] = useState(searchParams.get('q') || '');
-  const [q, setQ] = useState(searchParams.get('q') || '');
-  const [activeCategory, setActiveCategory] = useState(searchParams.get('category') || 'All');
-  const [sort, setSort] = useState(searchParams.get('sort') || 'trending');
+  const [params, setParams] = useSearchParams();
+  const { isCollegeVerified, user } = useAuth();
 
-  // Debounce so typing doesn't fire a request per keystroke.
+  const [text, setText] = useState(params.get('q') || '');
+  const category = params.get('category') || 'All';
+  const sort = params.get('sort') || 'trending';
+  const myCollege = params.get('college') === 'mine' && isCollegeVerified && !!user?.college_id;
+  const [sortOpen, setSortOpen] = useState(false);
+
+  const q = useDebounced(text.trim(), 220);
+
+  // Mirror filters into the URL (replace, so typing does not fill history).
+  const patch = (changes) => {
+    const next = new URLSearchParams(params);
+    Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
+    setParams(next, { replace: true });
+  };
   useEffect(() => {
-    const t = setTimeout(() => setQ(input), 350);
-    return () => clearTimeout(t);
-  }, [input]);
+    if ((params.get('q') || '') !== q) patch({ q: q || null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
 
-  // Keep the URL shareable/bookmarkable as filters change.
-  useEffect(() => {
-    const next = {};
-    if (q) next.q = q;
-    if (activeCategory !== 'All') next.category = activeCategory;
-    if (sort !== 'trending') next.sort = sort;
-    setSearchParams(next, { replace: true });
-  }, [q, activeCategory, sort, setSearchParams]);
+  const filters = useMemo(() => ({
+    q: q || undefined,
+    category: category === 'All' ? undefined : category,
+    sort,
+    college_id: myCollege ? user.college_id : undefined,
+  }), [q, category, sort, myCollege, user?.college_id]);
 
-  const searchQuery = useQuery({
-    queryKey: queryKeys.search.events(q, { category: activeCategory, sort }),
-    queryFn: () => eventsApi.list({ q: q || undefined, category: activeCategory, sort }),
-    // Keeps previous results on screen while refining, instead of
-    // flashing a spinner on every filter change.
+  const query = useInfiniteQuery({
+    queryKey: ['events', 'feed', 'search', filters],
+    queryFn: ({ pageParam }) => eventsApi.feed({ ...filters, cursor: pageParam, limit: 24 }),
+    initialPageParam: undefined,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
     placeholderData: keepPreviousData,
+    staleTime: 30_000,
   });
 
-  const results = searchQuery.data ?? [];
+  const events = query.data?.pages.flatMap((p) => p.items) ?? [];
+  const more = query.hasNextPage;
+  const sentinel = useSentinel(() => query.fetchNextPage(), more && !query.isFetchingNextPage && !query.isError);
+
+  const clear = () => { setText(''); setParams({}, { replace: true }); };
+  const filtered = !!(q || category !== 'All' || sort !== 'trending' || myCollege);
+
+  let status = 'Searching…';
+  if (!query.isPending) status = `${events.length}${more ? '+' : ''} event${events.length === 1 ? '' : 's'}`;
 
   return (
     <PageShell>
-      <CanvasBand>
-        <div style={{ marginBottom: 'var(--space-2xl)' }}>
-          <h1 className="type-display-md" style={{ color: 'var(--color-ink)', marginBottom: 'var(--space-lg)' }}>
-            Search Events
-          </h1>
-          <form onSubmit={e => { e.preventDefault(); setQ(input); }} role="search" style={{ maxWidth: 640 }}>
-            <Input
-              isSearch
-              placeholder="Search by event title, college, venue, or keyword..."
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              aria-label="Search events"
-              style={{ background: 'var(--color-surface-sage)', borderColor: 'var(--color-hairline)' }}
-            />
-          </form>
+      <div className="fx-page">
+        <div className="fx-bar">
+          <Container>
+            <div className="fx-search-head">
+              <SearchBox value={text} onChange={setText} onSubmit={(v) => setText(v)} id="search-input" />
+              <div className="fx-chips" role="group" aria-label="Category">
+                {CATEGORIES.map((c) => (
+                  <Chip key={c} pressed={category === c} onClick={() => patch({ category: c === 'All' ? null : c })}>{c}</Chip>
+                ))}
+                {isCollegeVerified && user?.college_id && (
+                  <Chip pressed={myCollege} onClick={() => patch({ college: myCollege ? null : 'mine' })}>My college</Chip>
+                )}
+              </div>
+            </div>
+          </Container>
         </div>
 
-        <div className="search-filters" style={{ marginBottom: 'var(--space-lg)' }}>
-          <span className="type-label-mono" style={{ marginRight: 'var(--space-sm)' }}>Category:</span>
-          {CATEGORIES.map(cat => (
-            <Tag key={cat} isActive={activeCategory === cat} onClick={() => setActiveCategory(cat)}>{cat}</Tag>
-          ))}
-        </div>
+        <Container>
+          <div className="fx-toolbar">
+            <p className="fx-eyebrow" role="status" aria-live="polite">{status}</p>
 
-        <div style={{ display: 'flex', gap: 'var(--space-xl)', alignItems: 'center', flexWrap: 'wrap', marginBottom: 'var(--space-3xl)', borderBottom: 'var(--border-hairline)', paddingBottom: 'var(--space-lg)' }}>
-          <span className="type-label-mono">Sort by:</span>
-          {SORT_OPTIONS.map(opt => (
-            <button
-              key={opt.id}
-              onClick={() => setSort(opt.id)}
-              className="type-label-mono"
-              style={{
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                // 0.5 alpha measured 3.48:1 on the cream ground; 13px mono needs 4.5:1.
-                color: sort === opt.id ? 'var(--color-ink)' : 'rgba(22, 16, 31,0.72)',
-                borderBottom: sort === opt.id ? '2px solid var(--color-ink)' : '2px solid transparent',
-                padding: '4px 0',
-                marginRight: 'var(--space-md)',
-              }}
+            <span className="fx-only-desktop">
+              <Segmented label="Sort by" options={SORTS} value={sort} onChange={(s) => patch({ sort: s === 'trending' ? null : s })} />
+            </span>
+            <span className="fx-only-mobile">
+              <Btn variant="ghost" size="sm" onClick={() => setSortOpen(true)} aria-haspopup="dialog">Sort: {SORT_LABEL[sort]}</Btn>
+            </span>
+          </div>
+
+          {query.isError && !events.length ? (
+            <ErrorState error={query.error} onRetry={() => query.refetch()} />
+          ) : query.isPending ? (
+            <EventGridSkeleton count={8} />
+          ) : events.length === 0 ? (
+            <EmptyState
+              title="No events match"
+              action={filtered && <Btn variant="ghost" onClick={clear}>Clear search and filters</Btn>}
             >
-              {opt.label}
+              {filtered ? 'Try fewer filters or a different word.' : 'Nothing is on sale right now. Check back soon.'}
+            </EmptyState>
+          ) : (
+            <>
+              <div className="fx-grid fx-grid--cards" aria-busy={query.isFetching}>
+                {events.map((evt, i) => <EventCard key={evt.id} event={evt} priority={i < 2} />)}
+              </div>
+
+              <div ref={sentinel} style={{ height: 1 }} aria-hidden="true" />
+              {query.isFetchingNextPage && <div style={{ marginTop: 16 }}><EventGridSkeleton count={3} /></div>}
+              {more && !query.isFetchingNextPage && (
+                <div className="fx-row" style={{ justifyContent: 'center', marginTop: 24 }}>
+                  <Btn variant="ghost" onClick={() => query.fetchNextPage()}>Load more</Btn>
+                </div>
+              )}
+              {query.isError && <div style={{ marginTop: 16 }}><ErrorState error={query.error} title="Couldn't load more" onRetry={() => query.fetchNextPage()} /></div>}
+              {!more && events.length > 8 && <p className="fx-muted" style={{ textAlign: 'center', marginTop: 28 }}>That&apos;s everything.</p>}
+            </>
+          )}
+        </Container>
+      </div>
+
+      <Sheet open={sortOpen} onClose={() => setSortOpen(false)} title="Sort by">
+        <div className="fx-optionlist">
+          {SORTS.map((s) => (
+            <button key={s.id} type="button" aria-pressed={sort === s.id}
+              onClick={() => { patch({ sort: s.id === 'trending' ? null : s.id }); setSortOpen(false); }}>
+              {s.label}{sort === s.id && <span aria-hidden="true">✓</span>}
             </button>
           ))}
         </div>
-
-        <div className="search-results-header" style={{ marginBottom: 'var(--space-xl)' }}>
-          <p className="type-label-mono" style={{ color: 'rgba(22, 16, 31,0.7)' }}>
-            {searchQuery.isPending ? 'Searching…' : `${results.length} event${results.length === 1 ? '' : 's'} found`}
-          </p>
-        </div>
-
-        <QueryBoundary
-          query={searchQuery}
-          emptyTitle="No events found"
-          emptySub="Try a different search term or clear the filters."
-          loadingLabel="Searching"
-        >
-          {(data) => (
-            <RevealGrid className="events-grid">
-              {data.map(evt => <EventCard key={evt.id} event={evt} />)}
-            </RevealGrid>
-          )}
-        </QueryBoundary>
-      </CanvasBand>
+      </Sheet>
     </PageShell>
   );
 }

@@ -2,8 +2,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
 import { useAuth } from '@/lib/auth/AuthContext';
+import { prefetchHandlers } from '@/lib/prefetch';
 import { useToast } from '@/store/uiStore';
 import { apiError } from '@/lib/api/client';
 import { eventsApi, orgsApi } from '@/lib/api/endpoints';
@@ -82,7 +82,7 @@ export function EventStateChip({ state }) {
 }
 
 // ── EventCard ────────────────────────────────────────────────────
-export function EventCard({ event, variant = 'grid', showHypeButton = true, showWishlistButton = true }) {
+export function EventCard({ event, variant = 'grid', showHypeButton = true, showWishlistButton = true, priority = false }) {
   const [isHyped, setIsHyped] = useState(event.is_hyped);
   const [hypeCount, setHyped] = useState(event.hype_count);
   const [isWishlisted, setWishlisted] = useState(event.is_wishlisted);
@@ -149,14 +149,26 @@ export function EventCard({ event, variant = 'grid', showHypeButton = true, show
   };
 
   return (
-    <Card variant={cardVariant} padding="sm" onClick={() => navigate(buildRoute.eventDetail(event.id))} ariaLabel={`View ${event.title}`} className={cardClass}>
+    <Card
+      variant={cardVariant}
+      padding="sm"
+      onClick={() => navigate(buildRoute.eventDetail(event.id))}
+      ariaLabel={`View ${event.title}`}
+      className={cardClass}
+      // Start loading the event page the moment someone reaches for it.
+      {...prefetchHandlers(qc, event.id)}
+    >
       {/* Image */}
       <div className="event-card__image-wrap">
         <img
           src={coverFor(event)}
           alt={event.title}
           className="event-card__image"
-          loading="lazy"
+          loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : 'auto'}
+          decoding="async"
+          width="640"
+          height="400"
           onError={(e) => {
             e.currentTarget.src = COVER_FALLBACK;
           }}
@@ -301,7 +313,14 @@ export function QRDisplay({ ticket }) {
   // it looked like a QR code and no scanner on earth could read it. It
   // now encodes the real verify_code, which is what /tickets/scan
   // matches against.
-  const payload = ticket.verify_code;
+  //
+  // The wallet now supplies a signed payload (FQ1.<data>.<signature>) that a
+  // gate device can verify with no network; the bare verify_code remains as
+  // the fallback for a server that has not been upgraded yet. The signed
+  // payload is ~370 characters, so the code is drawn larger and at the
+  // lowest error-correction level: a screen cannot be torn or smudged, and
+  // fewer modules mean each one is bigger and scans faster in a dim hall.
+  const payload = ticket.qr_payload || ticket.verify_code;
   const revealed = ticket.qr_revealed !== false && !!payload;
 
   useEffect(() => {
@@ -311,9 +330,9 @@ export function QRDisplay({ ticket }) {
       .then(({ default: QRCode }) => {
         if (cancelled || !canvasRef.current) return;
         return QRCode.toCanvas(canvasRef.current, payload, {
-          width: 220,
-          margin: 1,
-          errorCorrectionLevel: 'M',
+          width: 280,
+          margin: 2,
+          errorCorrectionLevel: 'L',
           color: { dark: '#16101F', light: '#ffffff' },
         });
       })
@@ -326,12 +345,9 @@ export function QRDisplay({ ticket }) {
       <div className="qr-display">
         <div className="qr-display__frame qr-display__frame--locked">
           <div className="qr-locked">
-            <motion.div
-              animate={{ opacity: [0.45, 1, 0.45] }}
-              transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
-            >
+            <div className="qr-locked__pulse">
               <TicketIcon size={44} />
-            </motion.div>
+            </div>
             <p className="type-label-mono" style={{ marginTop: 12 }}>Code not released</p>
             <p className="type-body-sm" style={{ marginTop: 6, opacity: 0.7, maxWidth: 190 }}>
               The organizer releases QR codes shortly before doors open.
@@ -345,16 +361,11 @@ export function QRDisplay({ ticket }) {
 
   return (
     <div className="qr-display">
-      <motion.div
-        className="qr-display__frame"
-        initial={{ opacity: 0, scale: 0.94 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-      >
+      <div className="qr-display__frame qr-display__frame--enter">
         <canvas
           ref={canvasRef}
-          width={220}
-          height={220}
+          width={280}
+          height={280}
           aria-label={`QR code for ${ticket.event?.title ?? 'this'} ticket`}
           style={{ display: 'block', userSelect: 'none', pointerEvents: 'none' }}
         />
@@ -365,7 +376,7 @@ export function QRDisplay({ ticket }) {
             <p className="type-label-mono">Ticket Used</p>
           </div>
         )}
-      </motion.div>
+      </div>
       <p className="qr-display__warning" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
         <AlertTriangleIcon size={14} /> Show this screen at the gate
       </p>

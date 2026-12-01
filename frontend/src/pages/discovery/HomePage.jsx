@@ -1,197 +1,178 @@
-// pages/discovery/HomePage.jsx
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { PageShell, TealBand, CanvasBand } from '@/components/layout';
+// pages/discovery/HomePage.jsx — the landing page.
+//
+// Built around the two numbers that decide whether it feels fast:
+//   * LCP: the hero poster is a high-priority <img>, nothing on the way to
+//     it waits on JavaScript animation, and the video is layered on only
+//     after load on a fast desktop link.
+//   * Time to content: each section is its own small cached request
+//     (GET /events/feed), fired in parallel, each with a skeleton that has
+//     the card's exact footprint, so nothing jumps when data arrives.
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { PageShell } from '@/components/layout';
 import { EventCard } from '@/components/domain';
-import { Tag, RevealGrid, QueryBoundary } from '@/components/primitives';
 import { eventsApi } from '@/lib/api/endpoints';
-import { queryKeys } from '@/constants/queryKeys';
 import { useAuth } from '@/lib/auth/AuthContext';
-import { ZapIcon, GraduationCapIcon, ArrowRightIcon, SearchIcon } from '@/components/icons/Icons';
-import '@/pages/pages.css';
+import { ArrowRightIcon, GraduationCapIcon, ZapIcon } from '@/components/icons/Icons';
+import { Btn, Chip, Container, DataState, EmptyState, EventGridSkeleton } from '@/ui';
+import SearchBox from '@/features/discovery/SearchBox';
+import '@/features/discovery/discovery.css';
 
-const CATEGORIES = [
-  'All', 'Hackathon', 'Cultural', 'Music', 'Sports',
-  'Talk', 'Workshop', 'Party', 'Comedy', 'Theatre',
-];
+const CATEGORIES = ['Hackathon', 'Cultural', 'Music', 'Sports', 'Talk', 'Workshop', 'Party', 'Comedy', 'Theatre'];
+const ON_SALE = new Set(['on_sale', 'live', 'ongoing', 'early_access']);
 
-/** A home section backed by a slice of the shared events query. */
-function EventSection({ query, pick, emptySub, variant }) {
+/** Poster now, video later -- and never on a phone, a slow link, or reduced motion. */
+function HeroMedia() {
+  const [videoOn, setVideoOn] = useState(false);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const conn = navigator.connection;
+    const fast = !conn || (!conn.saveData && (conn.effectiveType === '4g' || conn.effectiveType === undefined));
+    const wide = window.matchMedia('(min-width: 900px)').matches;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!fast || !wide || still) return undefined;
+
+    const start = () => {
+      const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 800));
+      idle(() => setVideoOn(true));
+    };
+    if (document.readyState === 'complete') start();
+    else { window.addEventListener('load', start, { once: true }); }
+    return () => window.removeEventListener('load', start);
+  }, []);
+
   return (
-    <QueryBoundary
-      query={query}
-      isEmpty={(data) => !pick(data ?? []).length}
-      emptyTitle="No events yet"
-      emptySub={emptySub}
-      loadingLabel="Loading events"
-    >
-      {(data) => (
-        <RevealGrid className="events-grid">
-          {pick(data).map(evt => <EventCard key={evt.id} event={evt} variant={variant} />)}
-        </RevealGrid>
+    <div className="fx-hero__media" aria-hidden="true">
+      <img src="/media/hero-poster.jpg" alt="" width="1280" height="720" fetchPriority="high" decoding="async" />
+      {videoOn && (
+        <video
+          autoPlay loop muted playsInline preload="none" data-ready={ready}
+          onCanPlay={() => setReady(true)}
+        >
+          <source src="/media/hero-stage-loop.mp4" type="video/mp4" />
+        </video>
       )}
-    </QueryBoundary>
+    </div>
+  );
+}
+
+/** One home section = one small request. */
+function FeedSection({ title, icon, params, seeAll, emptyText, dark, onLoaded }) {
+  const query = useQuery({
+    queryKey: ['events', 'feed', 'home', params],
+    queryFn: () => eventsApi.feed({ ...params, limit: 6 }),
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
+  const items = query.data?.items;
+  useEffect(() => { if (items) onLoaded?.(items); }, [items, onLoaded]);
+
+  return (
+    <section className={`fx-section ${dark ? 'fx-dark' : ''}`} aria-label={title}>
+      <Container>
+        <div className="fx-sec-head">
+          <h2 className="fx-h2" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{icon}{title}</h2>
+          {seeAll && <Link to={seeAll}>See all <ArrowRightIcon size={14} /></Link>}
+        </div>
+        <DataState
+          query={query}
+          skeleton={<EventGridSkeleton count={3} />}
+          isEmpty={(d) => !d.items.length}
+          empty={<EmptyState title="Nothing here yet">{emptyText}</EmptyState>}
+        >
+          {(d) => (
+            <div className="fx-grid fx-grid--cards">
+              {d.items.map((evt) => <EventCard key={evt.id} event={evt} variant={dark ? 'featured' : 'grid'} />)}
+            </div>
+          )}
+        </DataState>
+      </Container>
+    </section>
   );
 }
 
 export default function HomePage() {
-  const [query, setQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState('All');
   const navigate = useNavigate();
   const { isAuthenticated, isCollegeVerified, user } = useAuth();
+  const [text, setText] = useState('');
+  const [liveCount, setLiveCount] = useState(null);
 
-  // One request feeds every section on this page; each section is a
-  // different slice of the same result rather than its own round trip.
-  const eventsQuery = useQuery({
-    queryKey: queryKeys.events.list({ sort: 'trending' }),
-    queryFn: () => eventsApi.list({ sort: 'trending' }),
-  });
-
-  const events = eventsQuery.data ?? [];
-  const liveCount = events.filter(
-    e => ['on_sale', 'live', 'ongoing', 'early_access'].includes(e.state)
-  ).length;
-
-  const handleSearch = (e) => {
-    e.preventDefault();
-    navigate(`/search?q=${encodeURIComponent(query)}`);
-  };
+  const runSearch = (q) => navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
+  const isOrganizer = (user?.org_memberships?.length ?? 0) > 0;
 
   return (
     <PageShell>
-      {/* ── Hero: full-bleed looping video, festival-night energy ── */}
-      <TealBand
-        variant="hero"
-        style={{
-          position: 'relative',
-          overflow: 'hidden',
-          marginTop: 'calc(-1 * (var(--nav-height) + 32px))',
-          paddingTop: 'calc(var(--nav-height) + 96px)',
-          paddingBottom: 'var(--space-6xl)',
-        }}
-      >
-        <video
-          className="home-hero-video"
-          autoPlay
-          loop
-          muted
-          playsInline
-          poster="/media/hero-poster.jpg"
-          aria-hidden="true"
-        >
-          <source src="/media/hero-stage-loop.mp4" type="video/mp4" />
-        </video>
-        <div className="home-hero-scrim" aria-hidden="true" />
+      {/* ── Hero ── */}
+      <header className="fx-hero">
+        <HeroMedia />
+        <Container>
+          <div className="fx-hero__inner">
+            <span className="fx-live-pill">
+              <span className="fx-dot fx-dot--pulse" aria-hidden="true" />
+              {liveCount > 0 ? `${liveCount} on sale right now` : 'Fresh fests every week'}
+            </span>
 
-        <div className="home-hero">
-          <span className="home-hero__live">
-            <span className="home-hero__live-dot" aria-hidden="true" />
-            {liveCount > 0 ? `${liveCount} fests on sale right now` : 'Fresh fests every week'}
-          </span>
+            <h1 className="fx-hero__title">Your next fest <em>starts here.</em></h1>
+            <p className="fx-hero__sub">
+              Every cultural night, tech fest, DJ set and hackathon worth showing up for — across every college in India, in one place.
+            </p>
 
-          <h1 className="home-hero__title">
-            Your next fest <em>starts here.</em>
-          </h1>
-          <p className="home-hero__sub">
-            Every cultural night, tech fest, DJ set, and hackathon worth showing up for — across every college in India, in one place.
-          </p>
+            <SearchBox value={text} onChange={setText} onSubmit={runSearch} hotkey />
 
-          <form className="home-hero__search" onSubmit={handleSearch} role="search">
-            <label htmlFor="hero-search" className="visually-hidden">Search events</label>
-            <input
-              id="hero-search"
-              type="search"
-              placeholder="Search by fest, college, or artist..."
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              autoComplete="off"
-            />
-            <button type="submit" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <SearchIcon size={18} /> Search
-            </button>
-          </form>
-
-          <div className="home-hero__cats" role="list" aria-label="Event categories">
-            {CATEGORIES.slice(0, 8).map(cat => (
-              <Tag
-                key={cat}
-                isActive={activeCategory === cat}
-                onClick={() => {
-                  setActiveCategory(cat);
-                  if (cat !== 'All') navigate(`/search?category=${cat}`);
-                }}
-              >
-                {cat}
-              </Tag>
-            ))}
+            <div className="fx-chips" role="group" aria-label="Browse by category">
+              {CATEGORIES.map((c) => (
+                <Chip key={c} onClick={() => navigate(`/search?category=${c}`)}>{c}</Chip>
+              ))}
+            </div>
           </div>
-        </div>
-      </TealBand>
+        </Container>
+      </header>
 
-      {/* ── Trending ── */}
-      <CanvasBand>
-        <div className="home-section-header">
-          <h2 className="type-display-md">Trending Now</h2>
-          <a href="/search?sort=trending" className="home-section-header__link" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            See all <ArrowRightIcon size={14} />
-          </a>
-        </div>
-        <EventSection
-          query={eventsQuery}
-          pick={(d) => d.slice(0, 6)}
-          emptySub="Nothing is live yet — the first fests are on their way."
+      {/* ── Sections: independent requests, in parallel ── */}
+      <FeedSection
+        title="Trending now"
+        icon={<ZapIcon size={22} filled style={{ color: 'var(--color-accent)' }} />}
+        params={{ sort: 'trending' }}
+        seeAll="/search?sort=trending"
+        emptyText="Nothing is live yet — the first fests are on their way."
+        onLoaded={(items) => setLiveCount(items.filter((e) => ON_SALE.has(e.state)).length)}
+      />
+
+      {isAuthenticated && isCollegeVerified && user?.college_id && (
+        <FeedSection
+          title="At your college"
+          icon={<GraduationCapIcon size={22} />}
+          params={{ sort: 'date', college_id: user.college_id }}
+          seeAll="/search?college=mine&sort=date"
+          emptyText="No events at your college right now."
+          dark
         />
-      </CanvasBand>
-
-      {/* ── Hyped ── */}
-      <CanvasBand>
-        <div className="home-section-header">
-          <h2 className="type-display-md" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ZapIcon size={24} filled style={{ color: 'var(--color-ink)' }} /> Hyped This Week
-          </h2>
-          <a href="/search?sort=trending" className="home-section-header__link" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            See all <ArrowRightIcon size={14} />
-          </a>
-        </div>
-        <EventSection
-          query={eventsQuery}
-          pick={(d) => [...d].sort((a, b) => b.hype_count - a.hype_count).slice(0, 3)}
-          emptySub="No one has hyped an event yet. Be first."
-        />
-      </CanvasBand>
-
-      {/* ── At your college (only once the user has verified one) ── */}
-      {isAuthenticated && isCollegeVerified && (
-        <TealBand>
-          <div className="home-section-header">
-            <h2 className="type-display-md" style={{ color: 'var(--color-canvas)', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <GraduationCapIcon size={24} /> At Your College
-            </h2>
-          </div>
-          <EventSection
-            query={eventsQuery}
-            variant="featured"
-            pick={(d) => d.filter(e => e.college_id && e.college_id === user?.college_id).slice(0, 3)}
-            emptySub="No events at your college right now."
-          />
-        </TealBand>
       )}
 
-      {/* ── Upcoming (soonest first) ── */}
-      <CanvasBand>
-        <div className="home-section-header">
-          <h2 className="type-display-md">Upcoming Events</h2>
-          <a href="/search" className="home-section-header__link" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            See all <ArrowRightIcon size={14} />
-          </a>
-        </div>
-        <EventSection
-          query={eventsQuery}
-          pick={(d) => [...d].sort((a, b) => new Date(a.start_date) - new Date(b.start_date)).slice(0, 6)}
-          emptySub="No upcoming events scheduled yet."
-        />
-      </CanvasBand>
+      <FeedSection
+        title="Coming up"
+        params={{ sort: 'date' }}
+        seeAll="/search?sort=date"
+        emptyText="No upcoming events scheduled yet."
+      />
+
+      {!isOrganizer && (
+        <section className="fx-section" aria-label="Host an event">
+          <Container>
+            <div className="fx-cta">
+              <div className="fx-stack" style={{ '--fx-gap': '8px' }}>
+                <h2 className="fx-h2">Running a fest?</h2>
+                <p style={{ margin: 0, opacity: 0.9, maxWidth: '52ch' }}>
+                  List it on Festify: ticketing, a QR gate that works even when the venue wifi doesn&apos;t, and live check-in counts.
+                </p>
+              </div>
+              <Btn variant="live" size="lg" to={isAuthenticated ? '/organizer-application' : '/login'}>Become an organizer</Btn>
+            </div>
+          </Container>
+        </section>
+      )}
     </PageShell>
   );
 }
