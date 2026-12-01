@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { prefetchHandlers } from '@/lib/prefetch';
+import { responsiveImage } from '@/ui';
 import { useToast } from '@/store/uiStore';
 import { apiError } from '@/lib/api/client';
 import { eventsApi, orgsApi } from '@/lib/api/endpoints';
@@ -161,7 +162,7 @@ export function EventCard({ event, variant = 'grid', showHypeButton = true, show
       {/* Image */}
       <div className="event-card__image-wrap">
         <img
-          src={coverFor(event)}
+          {...responsiveImage(coverFor(event))}
           alt={event.title}
           className="event-card__image"
           loading={priority ? 'eager' : 'lazy'}

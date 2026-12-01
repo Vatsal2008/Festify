@@ -166,6 +166,20 @@ function transformUrl(src, width) {
   return `${src.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/')}?width=${width}&quality=75&resize=cover`;
 }
 
+/**
+ * src / srcSet / sizes for an <img>, for code that renders its own <img>
+ * (EventCard) rather than the Img component. Falls back to the plain URL
+ * unless VITE_IMAGE_TRANSFORMS=true and the URL is a Supabase Storage one.
+ */
+export function responsiveImage(src, sizes = '(min-width: 1200px) 280px, (min-width: 560px) 45vw, 92vw') {
+  if (!TRANSFORMS || !transformUrl(src, 320)) return { src };
+  return {
+    src: transformUrl(src, 720),
+    srcSet: WIDTHS.map((w) => `${transformUrl(src, w)} ${w}w`).join(', '),
+    sizes,
+  };
+}
+
 export function Img({ src, alt = '', aspect = '16 / 10', sizes = '(min-width: 1200px) 280px, (min-width: 560px) 45vw, 92vw', priority, fallback, className, style }) {
   const [loaded, setLoaded] = useState(false);
   const [broken, setBroken] = useState(false);

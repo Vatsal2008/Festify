@@ -10,10 +10,21 @@
     <!-- Fonts: connect early, load without blocking first paint (display=swap). -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Not render-blocking: text paints at once in the fallback face and swaps
+         when the fonts arrive (display=swap). A plain stylesheet link here
+         would hold the whole first paint hostage to a third-party request. -->
     <link
-      rel="stylesheet"
+      rel="preload"
+      as="style"
       href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..800&family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=Space+Mono:wght@400;700&display=swap"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..800&family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=Space+Mono:wght@400;700&display=swap"
+      />
+    </noscript>
 
     <!-- The hero poster is the largest paint on the landing page: fetch it first. -->
     <link rel="preload" as="image" href="/media/hero-poster.jpg" fetchpriority="high" />
