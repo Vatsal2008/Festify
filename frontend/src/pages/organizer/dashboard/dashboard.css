@@ -1,0 +1,18 @@
+/* Organizer dashboard — phone first. Built on ui/ui.css. */
+.dash-head { display: grid; gap: 16px; padding-block: calc(var(--nav-height) * 0 + 8px) 20px; }
+@media (min-width: 760px) { .dash-head { grid-template-columns: 1fr auto; align-items: end; } }
+.dash-back { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; font-size: var(--fx-text-small); text-decoration: none; color: var(--color-electric); min-height: var(--fx-touch); }
+.dash-event-link { color: inherit; text-decoration: none; }
+.dash-event-link:hover { text-decoration: underline; }
+.dash-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; grid-column: 1 / -1; }
+@media (min-width: 760px) { .dash-actions { justify-content: flex-end; } }
+.dash-sub { display: block; font-size: var(--fx-text-small); font-weight: 400; overflow-wrap: anywhere; }
+.dash-code { font: 700 0.9rem/1 var(--font-mono); letter-spacing: 0.06em; }
+.dash-member { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dash-alert { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.dash-gate-row { display: flex; align-items: center; justify-content: space-between; }
+.dash-form { display: grid; gap: 10px; }
+@media (min-width: 640px) { .dash-form { grid-template-columns: 1fr auto auto; align-items: center; } }
+.dash-check { display: inline-flex; align-items: center; gap: 10px; min-height: var(--fx-touch); font-size: var(--fx-text-small); }
+.dash-check input { width: 20px; height: 20px; accent-color: var(--color-electric); }
+.dash-pin { font: 700 2rem/1.1 var(--font-mono); letter-spacing: 0.18em; margin: 6px 0 10px; }
