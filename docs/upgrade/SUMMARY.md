@@ -1,14 +1,19 @@
 # Upgrade summary
 
-Branch `upgrade/perf-rbac-gate-expiry`, 16 commits, one concern each. Nothing
-has been pushed or deployed. Read **"Before you deploy"** first.
+Branch `upgrade/perf-rbac-gate-expiry` (PR #1), small commits, one concern
+each. **Nothing has been deployed, and none of migrations 0009–0013 has been
+applied to any database.** Read **"Before you deploy"** first, then **"Second
+pass: what review found"** — a review of the migrations and API found real
+bugs in the first version (one of which would have deleted paid orders); they
+are fixed here.
 
 What was verified, and how:
 
 | | |
 |---|---|
-| Backend | 166 pytest tests (RBAC, feed/cache/pagination, gate tokens, offline sync conflicts, expiry, dashboard, wallet) |
-| Database | 20 checks running **every migration on a real PostgreSQL** (PGlite, no Docker) — triggers, aggregates, partial-index usage, cascades, retention, re-runnability |
+| Backend | 221 pytest tests (RBAC, feed/cache/pagination, gate tokens, offline sync conflicts, expiry, dashboard, wallet, and the review fixes below) |
+| Database | 28 checks running **every migration on a real PostgreSQL** (PGlite, no Docker), in both layouts of the `pg_trgm` extension — triggers, aggregates, partial-index usage, cascades to any depth, retention, RLS as the `anon` role, re-runnability |
+| Live structure | The same migrations applied to a **replica of your Supabase test project's real structure** (43 tables, 87 foreign keys, read from the project; nothing was written to it) — no problems |
 | Frontend | 24 Node tests, including **a QR signed by the Python backend verified by the JavaScript scanner** |
 | End to end | Real API + real frontend in a browser at 375 px: live dashboard counters updating over SSE while a gate device synced signed, duplicate and forged scans |
 
@@ -122,9 +127,12 @@ region your users are in for the real number.
 
 **Migrations — run in this order, around the deploy:**
 
-1. `0009_perf_indexes_and_sort_keys.sql`, `0011_gate_scanner.sql`, `0012_event_expiry_retention.sql` — additive; safe for the *old* API.
+1. `0009_perf_indexes_and_sort_keys.sql`, `0011_gate_scanner.sql`, `0012_event_expiry_retention.sql`, `0013_rls_everywhere_and_public_read.sql` — additive; safe for the *old* API.
 2. **Deploy the API.**
 3. `0010_org_rbac.sql` — immediately after. It rewrites `leader → owner`, `ticket_checker → security`. The new API reads both spellings, but writes `owner`, which the old CHECK constraint rejects until this runs.
+
+(That is the order the files must be applied in — `0009, 0011, 0012, 0010,
+0013` if you run them all in one go — not the numeric one.)
 
 Run them on a staging copy first and take a backup. I verified them on a
 reconstructed schema (the migrations folder does not define every table
@@ -141,7 +149,7 @@ Check `SELECT conrelid::regclass FROM pg_constraint WHERE confrelid IN ('events'
 ## Decisions I made on my own
 
 1. **Cloudflare R2 → Supabase Storage.** The repo has no R2 anywhere; media lives in the `event-media` Supabase bucket. The purge cleans that bucket.
-2. **Supabase RLS can't enforce the roles.** Festify signs users in with its own JWT, not Supabase Auth, so `auth.uid()` is never set and a per-user policy could never match. RLS stays enabled and deny-all on every table (so the public anon key reads nothing), and authorization is enforced in FastAPI. The new tables follow the same pattern.
+2. **Supabase RLS can't enforce the roles.** Festify signs users in with its own JWT, not Supabase Auth, so `auth.uid()` is never set and a per-user policy could never match. Authorization is enforced in FastAPI. RLS is the second line: on for every table (the first version of this document said it already was — it was not; `org_payouts` and others had it off, which is migration 0013), with the public-catalogue reads of 0003 narrowed so a draft event or an unpublished event's prices are not readable with the anon key.
 3. **Supabase Realtime → SSE.** Realtime needs the anon key plus policies the above makes impossible; SSE reuses the app's own auth and needs no new service.
 4. **Role details.** Manager can run the gate and create links (spec says "the organizer"); staff can scan (spec: "check-in support"); owner alone sees payouts and manages roles. Legacy names are accepted on read.
 5. **Gate switch is enforced for online scans only.** An offline device cannot know the organizer opened the gate; blocking it would strand a guard in a basement. The signed QR's validity window (event start − 12 h → end + 12 h) is the offline guard. This is a deliberate trade-off.
@@ -154,13 +162,51 @@ Check `SELECT conrelid::regclass FROM pg_constraint WHERE confrelid IN ('events'
 12. **`tickets.status` CHECK widened** to what the code already wrote (`used`, `cancelled`, `revoked`, `theft_reported`) — the migration folder disallowed them.
 13. **Sold counts** now include `used` and `theft_reported` (they were sold).
 14. **Hero video only on fast desktop links.** Phones get the poster.
-15. **No credentials were used.** I did not read or copy the `Festify.env`, `Festify passwords.txt` or other secret files on your Desktop. Everything ran against an in-memory database and a local dev secret.
+15. **Credentials.** Until you gave me `Festify.env` and said it was a test project, I used none and ran everything against an in-memory database. After that I loaded it into a process environment only (never printed, copied or committed) and made **read-only** calls: the Supabase project's structure and a few `SELECT`s to confirm the keyset/search filter syntax works on real PostgREST. Nothing was written to Supabase. `Festify passwords.txt` and other files on your Desktop were never read.
+16. **Ended events stay visible to their own organizer** (dashboard, event list, attendees, sales) until the retention window closes and they are purged; only the public stops seeing them. "Events run" on an organizer's page counts the `event_history` aggregate too, so it does not shrink as old events are purged.
+
+---
+
+## Second pass: what review found
+
+After the first version I had the migrations and API reviewed adversarially
+and fixed what held up. The serious ones:
+
+| Severity | Finding | Fix |
+|---|---|---|
+| **High** | The expiry job flipped *any* event past its end to `expired` — including `cancelled`, `postponed`, `draft` and `pending` ones that never ran — and the 30-day purge then deleted them **together with their paid orders**. | An allow-list of statuses that actually ran; the others are left alone (`0012`, tested on PGlite). |
+| Medium | The purge failed on second-level foreign keys (poll votes → polls → event, group members → groups → event), so an event with a poll was never deleted. | The FK rewrite is now recursive through the whole tree: 39 foreign keys on your project's structure, all cascade or null. |
+| Medium | After the job flipped an event to `expired`, gate devices holding offline scans could no longer sync them. | The link's own expiry (event end + grace) is the bound, not the event's status. |
+| Medium | Rate-limit `INCR` then `EXPIRE` — a failure between them left a counter with no expiry and locked that caller out forever. | `SET … EX NX` creates the key with its TTL in one command. |
+| Medium | Staff see masked attendee emails, but `?q=` also matched the email, so one could be recovered a character at a time. | Only roles that may see the address may search it; searches need 3+ characters. |
+| Medium | `POST …/team` and the admin checks used `ilike` with the typed address, so `%@x.com` picked the first matching user and `_` matched any character. | `escape_like` plus an exact comparison, in team add, `is_super_admin` and the super-admin login gate. |
+| Medium | `org_payouts` (the payout ledger) had RLS **off**, so the public anon key could read it through PostgREST. | `0013` enables RLS on every public table. |
+| Low | A forged pagination cursor reached an `or()` filter. | Cursors must be exactly the shape issued (number or timestamp + UUID) or the request is a 400. |
+| Low | SSE re-checked access only on connect, so a removed manager kept a live feed for up to 30 minutes. | Re-authorised every 60 s; the server ends the stream with `event: forbidden` and the client treats it as a 403. |
+| Low | A malformed id in a URL (`/events/not-a-uuid`) was a 500 and a stack trace. | PostgreSQL's 22P02 is a 404. |
+
+Found by me while fixing those, and fixed:
+
+- **PostgREST caps every response at 1,000 rows** (`.limit(20000)` does not override it; it silently returns 1,000). That made the manifest's list of existing scans, the check-in counters, sales totals and the payout ledger quietly wrong on any large event. They now page (`fetch_all`) or aggregate in SQL (`event_checkin_by_gate`).
+- **The live dashboard stream polled Redis every 2 s** — about 1,800 commands an hour per open dashboard, enough to exhaust a free Upstash plan. It now reads an in-process counter (free) every 2 s and Redis every 15 s, only to hear about changes made on other instances.
+- A typed booking code always recorded **day 1**, so day 2 of a multi-day pass was refused as a duplicate. The device sends the calendar day and the server clamps it to the ticket. Typed codes must now be hex (they were passed to `LIKE`).
+- A PIN sign-in did not count as use of its gate link, so a gate staffed entirely by PIN looked permanently offline on the dashboard.
+- A PIN's rate limiter failing open meant an 8-digit PIN could be brute-forced during a Redis outage. PIN attempts now **fail closed** (503); signing in with a link token still works, since a 256-bit token cannot be guessed.
+- Scans written by the old API (no `event_id`) are filled in by a trigger, so they appear in the new counters.
+
+Looked at and refuted, so unchanged: refund reconciliation in `event_history`,
+the legacy-role mapping in `0010`, and `X-Forwarded-For` handling for PIN limits.
 
 ---
 
 ## Left undone, or not verified
 
-- **Not tested on real infrastructure.** No Supabase, Upstash, Razorpay, Render or Vercel was touched. Redis is tested through the in-process fallback and the Upstash REST command format, not against a live Upstash. Migrations ran on PGlite, not on Supabase.
+- **The migrations have not been applied to Supabase.** They ran on PGlite and on a replica of your project's *structure*, not on the project itself. Apply them to the test project first (order above), then re-run the API against it.
+- **Redis has never run against a real Upstash.** The host in `Festify.env` no longer resolves (the database looks deleted or archived), so everything Redis-backed — the cache, rate limiting, PIN sign-in and live updates across instances — was tested through the in-process fallback and the REST command format only. Create a new Upstash database and put its URL and token in the environment before relying on any of it.
+- **Last-owner guard is check-then-act.** Two owners demoting each other in the same instant could leave a team with no owner. A database constraint (or a transactional function) would close it; I did not add one.
+- **Attendee name search returns at most 50 matching users** before filtering to the event, so on a very large platform a common name can miss. Fine at campus scale; a join in SQL fixes it.
+- **0003's public-read policy on `org_groups` and `event_hypes` is `USING (true)`.** Through PostgREST with the anon key that includes `org_groups` columns the API deliberately hides (ban stage). The app never calls PostgREST from the browser, so I left it; dropping those policies is a one-line change if you agree.
+- **GitGuardian** flags a throwaway test key in an *earlier commit* of this branch (`1da2d0b`). It is a made-up fixture, not a secret; the literal has since been removed from the file. Clearing the check means either marking it a false positive in GitGuardian or rewriting history and force-pushing — your call.
 - **Not tested on a phone.** Camera scanning and the service worker could not run in the preview browser (it blocks both). Their logic is covered by simulation: the verifier against the Python signer, the decision rules, and the worker's offline behaviour in a simulated Cache Storage. Do one real device rehearsal before an event: install, go offline, scan, reconnect.
 - **LCP target missed** (2.28 s vs 2 s) — see above.
 - **Other screens not redesigned**: event detail, wallet, notifications, Prime Pass, event builder, college-admin, super-admin. They still use the old `QueryBoundary` (a spinner, not a skeleton). The mobile audit found no horizontal overflow on those I could load, but I did not review them visually.

@@ -15,9 +15,11 @@ use, but that is a courtesy, not the control.
 
 Why not Supabase RLS for this: Festify authenticates users with its own JWT
 rather than Supabase Auth, so ``auth.uid()`` is never populated and a
-per-user policy could never match. RLS is left enabled with no policies on
-every table, which denies the public anon key entirely; the API (which uses
-the service role) is the only door, and this module is the lock on it.
+per-user policy could never match. RLS is enabled on every table (migration
+0013) and the only policies are the public-catalogue reads from 0003/0013, so
+the anon key cannot reach payouts, tickets, orders or unpublished events; the
+API (which uses the service role) is the only door, and this module is the
+lock on it.
 """
 from fastapi import Depends, HTTPException
 

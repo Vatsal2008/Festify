@@ -80,3 +80,13 @@ compared `document.scrollWidth` with the viewport width.
 | Tickets | Never expired. `tickets.status` allowed only `issued/scanned/expired` and nothing ever wrote `expired`; the code wrote `revoked`, `theft_reported`, `cancelled`, `used` which the CHECK constraint did not permit. |
 | Storage / cache | Nothing removed an event's uploaded media or any key when an event was over. |
 | Retention | Nothing was ever deleted. |
+
+## 5. Added after the first implementation
+
+A later adversarial review of the migrations and API turned up further
+problems, some in code this upgrade had just written. They are listed with
+their fixes in `SUMMARY.md` → *Second pass: what review found*. Two belong in
+this audit because they were **already present in the repository as cloned**:
+
+- **Row-level security was off on tables created after migration 0003**, including `org_payouts` (the payout ledger), so the public anon key could read and write them through PostgREST. Closed by migration 0013.
+- **Address lookups used `ilike` with the typed value** (`is_super_admin`, the super-admin login gate, and others). In `LIKE`, `%` and `_` are wildcards, so a crafted address could match somebody else's. Fixed with an escape plus an exact comparison in the three places that make an authorization decision; the lookups in `super_auth.py` that find an existing *user row* after the code has been verified are the same pattern and were not changed.

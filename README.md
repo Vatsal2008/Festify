@@ -117,9 +117,13 @@ attendees, the gate) · `staff` (attendees, check-in support, scanning) ·
 `security` (scanning only). Defined once, as role → permission, in
 `backend/app/rbac.py`; endpoints ask for a permission, never a role name.
 Enforced in FastAPI, not by Supabase RLS (users sign in with Festify's own
-JWT, so `auth.uid()` is never set; RLS stays enabled and deny-all so the
-public anon key reads nothing). The dashboard response is shaped per role —
-a security guard's payload contains no money.
+JWT, so `auth.uid()` is never set, and no per-user policy could ever match).
+RLS is a second line behind the API: it is enabled on every table
+(migration `0013` closes the ones that were missed, including the payout
+ledger), and the only things the public anon key can read are the public
+catalogue — organizers, colleges, reviews, and events/tiers that are public
+*and* live. The dashboard response is shaped per role — a security guard's
+payload contains no money.
 
 ## Gate scanner
 
@@ -156,6 +160,6 @@ Numbered files in `supabase/migrations/`, applied in order. They are the
 source of truth for the schema — the first one reconstructs seven base
 tables the original spec referenced but never defined.
 
-**Deploying 0009–0012:** apply `0009`, `0011`, `0012` (additive), deploy the
-API, then apply `0010` (role rename) straight after. See
+**Deploying 0009–0013:** apply `0009`, `0011`, `0012`, `0013` (additive), deploy
+the API, then apply `0010` (role rename) straight after. See
 `docs/upgrade/SUMMARY.md`.
