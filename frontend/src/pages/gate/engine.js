@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { gateApi, GateApiError } from './api';
 import { openGateDb, gateStore } from './store';
-import { decideScan, OUTCOME } from './decide';
+import { dayNumber, decideScan, OUTCOME } from './decide';
 import { useOnline } from '@/ui';
 
 const SYNC_BATCH = 100;
@@ -335,12 +335,23 @@ export function useGateEngine(eventId) {
   const manualCode = useCallback(async (code) => {
     if (!reachable) return { outcome: OUTCOME.DENY, title: 'Needs a connection', detail: 'Typed codes are checked by the server. Scan the QR code instead.', reason: 'offline' };
     try {
+      // A typed code names a booking, not a day. The day is today's, counted
+      // from the event's first day; the device cannot yet know how many days
+      // this ticket covers, so it sends the calendar day and the server clamps
+      // it to the ticket (see plan_scans). Always sending 1 recorded day 2 of a
+      // festival pass as day 1, then refused the real day-1 scan as a duplicate.
+      const start = eventRef.current?.starts_at;
+      const today = start ? dayNumber(start, new Date(), 365) : 1;
       const res = await gateApi.liveScan(eventId, tokenRef.current, {
-        client_scan_id: uuid(), code: code.trim(), scanned_at: new Date().toISOString(), day_number: 1, device_id: deviceId(),
+        client_scan_id: uuid(), code: code.trim(), scanned_at: new Date().toISOString(), day_number: today, device_id: deviceId(),
       });
       const r = res.results[0];
       const outcome = r.result === 'accepted' ? OUTCOME.ADMIT : r.result === 'duplicate' ? OUTCOME.DUPLICATE : OUTCOME.DENY;
-      if (r.result === 'accepted' && r.ticket_id) scansRef.current.set(`${r.ticket_id}:1`, { at: new Date().toISOString(), gate: session?.label });
+      if (r.result === 'accepted' && r.ticket_id) {
+        const days = ticketsRef.current.get(r.ticket_id)?.days ?? 1;
+        const day = start ? dayNumber(start, new Date(), days) : 1;   // the server's clamp, mirrored
+        scansRef.current.set(`${r.ticket_id}:${day}`, { at: new Date().toISOString(), gate: session?.label });
+      }
       await refreshCounts();
       const decision = {
         outcome,

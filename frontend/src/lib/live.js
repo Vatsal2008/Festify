@@ -41,6 +41,10 @@ async function readStream(path, { onSnapshot, onOpen, signal }) {
       }
       if (event === 'snapshot' && data.length) {
         try { onSnapshot(JSON.parse(data.join('\n'))); } catch { /* a bad frame is skipped, not fatal */ }
+      } else if (event === 'forbidden') {
+        // The server re-checks access while a stream is open (a member removed
+        // mid-event is cut off). Treat it exactly like a 403 on connect.
+        throw Object.assign(new Error('stream forbidden'), { status: 403 });
       }
     }
   }
