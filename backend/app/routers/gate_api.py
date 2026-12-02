@@ -20,7 +20,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Requ
 from fastapi.responses import JSONResponse
 
 from app.core import qr_signing, ratelimit
-from app.core.dbutil import fetch_in
+from app.core.dbutil import fetch_all, fetch_in
 from app.core.supabase_client import get_supabase
 from app.services import gate as gate_service
 
@@ -80,11 +80,15 @@ def gate_auth(event_id: str, request: Request, body: dict = Body(...)):
     supabase = get_supabase()
     event = _event_or_404(supabase, event_id)
 
-    # Throttle by caller before touching credentials, and refuse (rather
-    # than skip) when the limiter is down: a PIN is only 8 digits.
+    # Throttle by caller before touching credentials. A PIN is only 8 digits,
+    # so for PIN attempts a dead limiter means REFUSE rather than go
+    # unmetered. A link token carries 256 bits and cannot be guessed, so a
+    # Redis outage must not stop a guard signing in with their link on the
+    # night of an event.
+    is_pin_attempt = bool(body.get("pin")) and not body.get("token")
     ratelimit.hit(
         f"gate-auth:{event_id}:{ratelimit.client_ip(request)}",
-        AUTH_ATTEMPTS_PER_MINUTE, 60, fail_closed=True,
+        AUTH_ATTEMPTS_PER_MINUTE, 60, fail_closed=is_pin_attempt,
     )
 
     try:
@@ -187,12 +191,14 @@ def manifest(
     }
 
     if not cursor:
-        scans = (
-            supabase.table("ticket_scans")
+        # Paged: a response is capped at PostgREST's "Max rows" (1,000), and a
+        # truncated list here means a device that joins mid-event would not
+        # know about the other gates' admissions and would admit them again.
+        scans = fetch_all(
+            lambda: supabase.table("ticket_scans")
             .select("ticket_id, day_number, scanned_at, gate_label")
             .eq("event_id", event["id"])
-            .execute()
-            .data
+            .order("id")
         )
         body.update({
             "event": _event_summary(event),

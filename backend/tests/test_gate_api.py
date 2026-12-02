@@ -159,10 +159,19 @@ def test_expired_link_is_refused(db, client, live):
     assert client.get(f"/gate-api/{live.event['id']}/status", headers=live.device(created["token"])).status_code == 401
 
 
-def test_link_dies_when_the_event_is_expired(client, live):
+def test_link_outlives_the_expiry_job_so_an_offline_phone_can_still_sync(client, live):
+    """The hourly job flips an event to 'expired' as soon as it ends. A phone
+    that was offline all night must still be able to upload its scans: the
+    link's own expiry (event end + grace) is what bounds it, not the status."""
     token = live.link()["token"]
     live.event["status"] = "expired"
-    assert client.get(f"/gate-api/{live.event['id']}/status", headers=live.device(token)).status_code == 401
+    assert client.get(f"/gate-api/{live.event['id']}/status", headers=live.device(token)).status_code == 200
+
+
+def test_link_is_gone_once_the_event_is_purged(db, client, live):
+    token = live.link()["token"]
+    db.tables["events"].remove(live.event)
+    assert client.get(f"/gate-api/{live.event['id']}/status", headers=live.device(token)).status_code == 404
 
 
 # --------------------------------------------------------------------------
@@ -372,3 +381,130 @@ def test_staff_app_scan_accepts_a_signed_qr_too(client, db, world, live):
     assert again.status_code == 409
     forged = client.post("/tickets/scan", json={"verify_code": "FQ1.eyJ2IjoxfQ.AAAA", "day_number": 1}, headers=world.h("security"))
     assert forged.status_code in (409, 422)
+
+
+# --------------------------------------------------------------------------
+# Typed booking codes
+# --------------------------------------------------------------------------
+def _typed(client, live, token, code, cid, day=1):
+    r = client.post(f"/gate-api/{live.event['id']}/scan", headers=live.device(token), json={
+        "client_scan_id": cid, "code": code, "scanned_at": _now().isoformat(), "day_number": day})
+    assert r.status_code == 200, r.text
+    return r.json()["results"][0]
+
+
+def test_a_typed_code_is_clamped_to_the_days_the_ticket_covers(client, db, world, live):
+    """The device only knows the calendar day; the ticket decides what that means."""
+    live.event["starts_at"] = (_now() - timedelta(hours=30)).isoformat()      # today is day 2 of the event
+    festival = db.seed("ticket_tiers", {"event_id": live.event["id"], "name": "Pass", "price": 300,
+                                        "pool_capacity": 10, "valid_days": 2})[0]
+    pass_holder = db.seed("tickets", {"event_id": live.event["id"], "ticket_tier_id": festival["id"],
+                                      "owner_id": live.tickets[0]["owner_id"], "verify_code": "03" + "ab" * 15,
+                                      "status": "issued"})[0]
+    token = live.link()["token"]
+    client.post(f"/events/{live.event['id']}/gate/open", headers=world.h("manager"))
+
+    one_day = _typed(client, live, token, "00abab", "m1", day=2)
+    assert one_day["result"] == "accepted", "a one-day ticket on day 2 of the event is day 1 of the ticket"
+    assert next(s for s in db.rows("ticket_scans") if s["client_scan_id"] == "m1")["day_number"] == 1
+
+    two_day = _typed(client, live, token, "03abab", "m2", day=2)
+    assert two_day["result"] == "accepted"
+    assert next(s for s in db.rows("ticket_scans") if s["ticket_id"] == pass_holder["id"])["day_number"] == 2
+
+    far = _typed(client, live, token, "01abab", "m3", day=99)
+    assert far["result"] == "accepted", "an absurd day from a device is clamped, not a hard failure"
+
+
+def test_a_signed_qr_is_not_clamped(client, live):
+    """Only typed codes are clamped: a QR that names a day it is not valid on is wrong, not rounded."""
+    token = live.link()["token"]
+    r = live.sync(token, [live.scan("q1", live.tickets[0], 1, day_number=2)])
+    assert r.json()["results"][0]["result"] == "invalid"
+
+
+@pytest.mark.parametrize("code", ["%%%%%%", "______", "00ab%%", "00ab_b", "0", "00aba"])
+def test_typed_codes_must_be_hex_of_a_usable_length(client, world, live, code):
+    token = live.link()["token"]
+    client.post(f"/events/{live.event['id']}/gate/open", headers=world.h("manager"))
+    assert _typed(client, live, token, code, "x1")["result"] == "invalid"
+
+
+# --------------------------------------------------------------------------
+# Credential bookkeeping
+# --------------------------------------------------------------------------
+def test_pin_sign_in_counts_as_use_of_the_link(client, db, live):
+    """The dashboard's "gates online" reads the link. A gate whose guards all
+    signed in by PIN would otherwise look permanently idle."""
+    created = live.link()
+    row = next(r for r in db.rows("gate_tokens") if r["id"] == created["id"])
+    assert not row.get("last_used_at")
+
+    session = client.post(f"/gate-api/{live.event['id']}/auth", json={"pin": created["pin"]}).json()["session_token"]
+    assert row["last_used_at"], "signing in with the PIN is a use of the link"
+
+    row["last_used_at"] = (_now() - timedelta(minutes=5)).isoformat()
+    client.get(f"/gate-api/{live.event['id']}/status", headers=live.device(session))
+    assert datetime.fromisoformat(row["last_used_at"]) > _now() - timedelta(minutes=1), "and so is each later request"
+
+
+def test_a_redis_outage_stops_pin_guessing_but_not_a_link_sign_in(client, live, monkeypatch):
+    """A PIN is 8 digits, so with no limiter we refuse. A link token has 256
+    bits and cannot be guessed, so a guard must still get in on the night."""
+    from app.core import redis_client
+
+    created = live.link()
+
+    def down(*a, **k):
+        raise RuntimeError("redis is down")
+    monkeypatch.setattr(redis_client, "incr_with_ttl", down)
+
+    assert client.post(f"/gate-api/{live.event['id']}/auth", json={"token": created["token"]}).status_code == 200
+    assert client.post(f"/gate-api/{live.event['id']}/auth", json={"pin": created["pin"]}).status_code == 503
+
+
+def test_the_rate_limit_counter_always_has_an_expiry():
+    """INCR then EXPIRE left a gap: a crash between them left a counter with no
+    TTL and locked that caller out for good. The key is now created WITH its TTL."""
+    from app.core import redis_client
+
+    redis_client.reset_memory_store()
+    assert redis_client.incr_with_ttl("rl:t", 60) == 1
+    ttl = redis_client.command("TTL", "rl:t")
+    assert 0 < ttl <= 60
+    assert redis_client.incr_with_ttl("rl:t", 60) == 2
+    assert 0 < redis_client.command("TTL", "rl:t") <= ttl, "a later hit must not extend the window"
+
+
+def test_a_failure_between_the_two_redis_commands_cannot_strand_a_counter(monkeypatch):
+    from app.core import redis_client
+
+    redis_client.reset_memory_store()
+    real = redis_client.command
+
+    def command(*args, **kw):
+        if str(args[0]).upper() == "INCR":
+            raise RuntimeError("connection dropped")
+        return real(*args, **kw)
+    monkeypatch.setattr(redis_client, "command", command)
+
+    with pytest.raises(RuntimeError):
+        redis_client.incr_with_ttl("rl:stranded", 60)
+    monkeypatch.setattr(redis_client, "command", real)
+    assert real("TTL", "rl:stranded") > 0, "the key already has its expiry, so it cleans itself up"
+
+
+# --------------------------------------------------------------------------
+# A big event
+# --------------------------------------------------------------------------
+def test_the_manifest_lists_every_scan_even_beyond_the_1000_row_response_cap(client, db, live):
+    """A device that joins mid-event must know about ALL admissions so far, or it
+    admits those people again. PostgREST truncates a response at 1,000 rows."""
+    db.max_rows = 1000
+    token = live.link()["token"]
+    for i in range(1300):
+        db.seed("ticket_scans", {"ticket_id": f"t{i}", "event_id": live.event["id"], "day_number": 1,
+                                 "scanned_at": _now().isoformat(), "gate_label": "North"})
+    body = client.get(f"/gate-api/{live.event['id']}/manifest", headers=live.device(token)).json()
+    assert len(body["scans"]) == 1300
+    assert len({s["ticket_id"] for s in body["scans"]}) == 1300

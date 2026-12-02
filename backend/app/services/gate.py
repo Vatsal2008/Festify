@@ -13,7 +13,9 @@ Two halves, deliberately separated:
 import hashlib
 import hmac
 import logging
+import re
 import secrets
+import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -157,8 +159,12 @@ def check_gate_row(row: dict, parent: dict | None, event: dict, now: datetime) -
     expires = parse_ts(row.get("expires_at"))
     if not expires or expires <= now:
         raise GateAuthError(401, "expired", "This gate link has expired.")
-    if event.get("status") == "expired":
-        raise GateAuthError(401, "expired", "This event is over.")
+    # Deliberately NOT refused because the event's status is 'expired'. The
+    # hourly job flips an event the moment it ends, but a phone that was
+    # offline all night still holds scans to upload, and the grace period on
+    # the link (GATE_TOKEN_GRACE_HOURS) exists precisely to let it. Refusing
+    # here would make that grace period a lie and discard those scans for
+    # good. The link's own expiry is the bound.
 
 
 def authenticate_token(supabase, event: dict, token: str) -> dict:
@@ -178,14 +184,23 @@ def authenticate_token(supabase, event: dict, token: str) -> dict:
         parent = parents[0] if parents else None
     check_gate_row(row, parent, event, utcnow())
 
-    # Record use, but not on every request -- a scanner calls this per scan.
+    _touch(supabase, row)
+    # A PIN session is a child of the gate link. Its use is the LINK's use:
+    # the dashboard's "gates online" and last-used read the link, so a gate
+    # whose guards all signed in by PIN would otherwise look permanently idle.
+    if parent:
+        _touch(supabase, parent)
+    return row
+
+
+def _touch(supabase, row: dict) -> None:
+    """Record use, but not on every request -- a scanner calls this per scan."""
     last = parse_ts(row.get("last_used_at"))
     if not last or utcnow() - last > timedelta(seconds=60):
         supabase.table("gate_tokens").update({
             "last_used_at": utcnow().isoformat(),
             "use_count": (row.get("use_count") or 0) + 1,
         }).eq("id", row["id"]).execute()
-    return row
 
 
 def authenticate_pin(supabase, event: dict, pin: str) -> dict:
@@ -211,6 +226,7 @@ def authenticate_pin(supabase, event: dict, pin: str) -> dict:
     if not match:
         raise GateAuthError(401, "invalid", "That PIN is not valid for this event.")
     check_gate_row(match, None, event, utcnow())
+    _touch(supabase, match)
 
     token = new_token()
     child = (
@@ -242,6 +258,11 @@ class IncomingScan:
     gate_label: str | None = None
     device_id: str | None = None
     source: str = "offline_sync"
+    # A typed booking code is resolved by the server, so the device cannot
+    # know how many days the ticket is valid for. It sends its best guess of
+    # the day and the planner clamps it into the ticket's range instead of
+    # rejecting it.
+    clamp_day: bool = False
     # Set by the caller when the code could not even be resolved to a ticket.
     problem: str | None = None        # forged | invalid | wrong_event
     problem_detail: str = ""
@@ -342,6 +363,8 @@ def plan_scans(
             continue
 
         days = valid_days.get(ticket.get("ticket_tier_id"), 1)
+        if s.clamp_day:
+            s.day_number = min(max(s.day_number, 1), days)
         if not 1 <= s.day_number <= days:
             detail = f"Ticket is not valid on day {s.day_number}"
             conflict(s, "invalid", detail)
@@ -420,8 +443,27 @@ def plan_scans(
 # ---------------------------------------------------------------------------
 # Applying a batch
 # ---------------------------------------------------------------------------
+_live_lock = threading.Lock()
+_live_local: dict[str, int] = {}
+
+
+def local_live_version(event_id: str) -> int:
+    """Changes made through THIS process, readable for free (no Redis)."""
+    return _live_local.get(event_id, 0)
+
+
 def bump_live(event_id: str) -> None:
-    """Tell dashboards watching this event that something changed."""
+    """Tell dashboards watching this event that something changed.
+
+    Two channels, because they cost differently. The in-process counter wakes
+    every dashboard stream on this instance immediately and costs nothing.
+    The Redis counter reaches streams on OTHER instances, which poll it
+    slowly (see org_dashboard.STREAM_REDIS_POLL_SECONDS): a stream that read
+    Redis every 2 seconds would burn ~1,800 commands an hour per open
+    dashboard, against a free Upstash quota measured in thousands a day.
+    """
+    with _live_lock:
+        _live_local[event_id] = _live_local.get(event_id, 0) + 1
     try:
         redis_client.incr(f"live:{event_id}:ver")
     except Exception as exc:  # noqa: BLE001
@@ -441,6 +483,9 @@ def _clamp(ts: datetime | None, event: dict, now: datetime) -> datetime:
 def _outcome_from_conflict(row: dict) -> Outcome:
     result = row["kind"] if row["kind"] in ("duplicate", "forged", "blocked", "wrong_event") else "invalid"
     return Outcome(row.get("client_scan_id") or "", result, row.get("ticket_id"), row.get("detail") or "")
+
+
+_BOOKING_CODE = re.compile(r"[0-9a-fA-F]{6,64}")
 
 
 def process_batch(supabase, event: dict, gate: dict, raw_scans: list[dict], *, source: str) -> list[dict]:
@@ -476,6 +521,7 @@ def process_batch(supabase, event: dict, gate: dict, raw_scans: list[dict], *, s
             source=source,
         ))
         prepared[-1]._raw = raw  # type: ignore[attr-defined]
+        prepared[-1].clamp_day = bool(raw.get("code")) and not raw.get("payload")
 
     # 1. Replays: a scan this server has already seen gets its stored answer.
     ids = [p.client_scan_id for p in prepared]
@@ -517,10 +563,13 @@ def process_batch(supabase, event: dict, gate: dict, raw_scans: list[dict], *, s
                 continue
             p.ticket_id = verified.ticket_id
         elif code:
+            # A booking code is a hex prefix of the ticket's verify code. Anything
+            # else is refused here rather than handed to LIKE, where "%" and "_"
+            # are wildcards that would let a short guess match a real ticket.
             matches = (
                 supabase.table("tickets").select("id")
                 .eq("event_id", event_id).like("verify_code", f"{code.lower()}%").limit(2).execute().data
-            ) if len(code) >= 6 else []
+            ) if _BOOKING_CODE.fullmatch(code) else []
             if len(matches) == 1:
                 p.ticket_id = matches[0]["id"]
             else:

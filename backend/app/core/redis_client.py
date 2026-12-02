@@ -80,6 +80,11 @@ def _memory_command(*args):
             new = int(current or 0) + 1
             _mem[key] = (str(new), expires)
             return new
+        if cmd == "TTL":
+            item = _mem.get(args[1])
+            if item is None or _mem_get(args[1]) is None:
+                return -2
+            return -1 if item[1] is None else max(0, int(round(item[1] - time.monotonic())))
         if cmd == "EXPIRE":
             key, ttl = args[1], float(args[2])
             item = _mem.get(key)
@@ -156,13 +161,14 @@ def incr(key: str) -> int:
 def incr_with_ttl(key: str, ttl_seconds: int) -> int:
     """Atomic-enough counter for fixed-window rate limiting.
 
-    The TTL is set only on the first increment, so the window starts at the
-    first hit and the key cleans itself up.
+    The window starts at the first hit and the key cleans itself up. The key
+    is created WITH its expiry in a single command (SET ... EX NX), and only
+    then incremented. The earlier INCR-then-EXPIRE left a gap: if the process
+    died, or the second request failed, between the two, the counter had no
+    TTL and the caller was locked out permanently.
     """
-    value = int(command("INCR", key))
-    if value == 1:
-        command("EXPIRE", key, int(ttl_seconds))
-    return value
+    command("SET", key, 0, "EX", int(ttl_seconds), "NX")
+    return int(command("INCR", key))
 
 
 def set_if_absent(key: str, value: str, ttl_seconds: int) -> bool:

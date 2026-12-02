@@ -53,8 +53,17 @@ def _cmp_value(row_value, raw: str):
 
 
 def _like_to_regex(pattern: str, ignore_case: bool):
-    regex = "^" + re.escape(pattern).replace("%", ".*").replace("_", ".") + "$"
-    return re.compile(regex, re.IGNORECASE if ignore_case else 0)
+    """SQL LIKE: % and _ are wildcards, backslash escapes the next character."""
+    out, i = "", 0
+    while i < len(pattern):
+        ch = pattern[i]
+        if ch == "\\" and i + 1 < len(pattern):
+            out += re.escape(pattern[i + 1])
+            i += 2
+            continue
+        out += ".*" if ch == "%" else "." if ch == "_" else re.escape(ch)
+        i += 1
+    return re.compile("^" + out + "$", re.IGNORECASE if ignore_case else 0)
 
 
 def _match_atom(row: dict, atom: str) -> bool:
@@ -238,6 +247,11 @@ class FakeQuery:
             matched = matched[offset:]
         if self._limit is not None:
             matched = matched[: self._limit]
+        # PostgREST's "Max rows" (1,000 by default on Supabase) truncates a
+        # response silently, whatever .limit() asked for. Tests that care set
+        # db.max_rows = 1000 to get that behaviour.
+        if self.db.max_rows is not None:
+            matched = matched[: self.db.max_rows]
         self.db.rows_read += len(matched)
         return SimpleNamespace(
             data=[self._project(r) for r in matched],
@@ -295,6 +309,7 @@ class FakeSupabase:
         self.unique: dict[str, list[tuple]] = {}
         self.calls: list[tuple] = []
         self.rows_read = 0  # rows the "database" sent back, i.e. payload volume
+        self.max_rows: int | None = None  # emulate PostgREST's response cap
         self.rpcs: dict[str, callable] = {}
         self.files: dict[str, dict] = {}
         self.storage = FakeStorage(self.files)
