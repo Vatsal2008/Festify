@@ -11,6 +11,7 @@ only way back would be a manual database edit.
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 from app import rbac
+from app.core.dbutil import escape_like
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.services.notifications import notify
@@ -70,8 +71,11 @@ def add_member(
         user = rows[0] if rows else None
     elif body.get("email"):
         email = str(body["email"]).strip().lower()
-        rows = supabase.table("users").select("id, email, full_name").ilike("email", email).execute().data
-        user = rows[0] if rows else None
+        # ilike is only for case-insensitivity: escaped so "%" and "_" cannot
+        # act as wildcards, and re-checked for exact equality so a team role
+        # can never be granted to somebody the owner did not type.
+        rows = supabase.table("users").select("id, email, full_name").ilike("email", escape_like(email)).execute().data
+        user = next((r for r in rows if (r.get("email") or "").strip().lower() == email), None)
     else:
         raise HTTPException(status_code=422, detail="Provide an email or user_id")
 

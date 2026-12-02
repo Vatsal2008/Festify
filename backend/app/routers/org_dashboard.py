@@ -23,7 +23,7 @@ from fastapi.responses import StreamingResponse
 
 from app import rbac
 from app.core import redis_client
-from app.core.dbutil import fetch_in
+from app.core.dbutil import fetch_all, fetch_in
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.services import gate as gate_service
@@ -37,9 +37,12 @@ DASHBOARD_EVENT_COLUMNS = (
 )
 UPCOMING_STATUSES = ["live", "early_access", "on_sale", "sold_out", "ongoing"]
 
-STREAM_POLL_SECONDS = 2
+STREAM_POLL_SECONDS = 2  # how often the in-process change counter is read (free)
+STREAM_REDIS_POLL_SECONDS = 15  # how often Redis is read, to hear about OTHER instances
+STREAM_REAUTH_SECONDS = 60  # how often a long-lived stream re-checks the viewer's access
 STREAM_KEEPALIVE_SECONDS = 15
 STREAM_MAX_SECONDS = 30 * 60  # the client reconnects; bounds a leaked connection
+MIN_SEARCH_CHARS = 3
 
 
 def _iso_now() -> str:
@@ -73,10 +76,12 @@ def dashboard(org_group_id: str, current_user: dict = Depends(get_current_user))
     if not org:
         raise HTTPException(status_code=404, detail="Organizer not found")
 
+    # Expired events are included: the public no longer sees them, but the
+    # organizer still needs last week's attendee list and sales until the
+    # retention window closes and they are purged.
     events = (
         supabase.table("events").select(DASHBOARD_EVENT_COLUMNS)
         .eq("org_group_id", org_group_id)
-        .neq("status", "expired")
         .order("starts_at", desc=True).limit(200).execute().data
     )
     now = _iso_now()
@@ -96,7 +101,7 @@ def dashboard(org_group_id: str, current_user: dict = Depends(get_current_user))
             "total": len(events),
             "upcoming": len(upcoming),
             "draft": by_status.get("draft", 0) + by_status.get("pending", 0),
-            "completed": by_status.get("completed", 0),
+            "completed": by_status.get("completed", 0) + by_status.get("expired", 0),
         },
         "events": [
             {k: e.get(k) for k in (
@@ -107,10 +112,12 @@ def dashboard(org_group_id: str, current_user: dict = Depends(get_current_user))
         ],
     }
 
-    event_ids = [e["id"] for e in shown]
+    # Totals cover every event the organizer has (up to the 200 read above),
+    # not only the 18 shown; per-event figures are attached to the shown ones.
+    all_ids = [e["id"] for e in events]
 
     if rbac.VIEW_SALES in perms:
-        sales = _sales_by_event(supabase, event_ids)
+        sales = _sales_by_event(supabase, all_ids)
         if sales is None:
             body["sales"] = {"available": False}
         else:
@@ -124,7 +131,7 @@ def dashboard(org_group_id: str, current_user: dict = Depends(get_current_user))
             }
     elif rbac.VIEW_ATTENDEES in perms:
         # Staff see how full an event is, not what it earned.
-        sales = _sales_by_event(supabase, event_ids) or {}
+        sales = _sales_by_event(supabase, [item["id"] for item in body["events"]]) or {}
         for item in body["events"]:
             item["tickets_sold"] = sales.get(item["id"], {}).get("tickets_sold", 0)
 
@@ -139,7 +146,10 @@ def dashboard(org_group_id: str, current_user: dict = Depends(get_current_user))
         body["team_size"] = team.count or 0
 
     if rbac.VIEW_PAYOUTS in perms:
-        ledger = supabase.table("org_payouts").select("net_amount,status").eq("org_group_id", org_group_id).execute().data
+        # Paged: summing a truncated ledger would understate what is owed.
+        ledger = fetch_all(
+            lambda: supabase.table("org_payouts").select("net_amount,status").eq("org_group_id", org_group_id).order("id")
+        )
         body["payouts"] = {
             "simulated_pending": sum(r["net_amount"] for r in ledger if r["status"] == "simulated"),
             "transferred": sum(r["net_amount"] for r in ledger if r["status"] == "transferred"),
@@ -184,10 +194,15 @@ def attendees(
         if re.fullmatch(r"[0-9a-fA-F]{4,}", term):
             query = query.like("verify_code", f"{term.lower()}%")
         elif term:
-            owners = (
-                supabase.table("users").select("id")
-                .or_(f"full_name.ilike.%{term}%,email.ilike.%{term}%").limit(50).execute().data
-            )
+            # Staff see masked emails, and a search that matched on the email
+            # would let them recover one a character at a time ("a" ... "ab"
+            # ... "abc"). Only roles that may see the address may search it.
+            if len(term) < MIN_SEARCH_CHARS:
+                return {"items": [], "next_cursor": None}
+            match = f"full_name.ilike.%{term}%"
+            if rbac.VIEW_SALES in perms:
+                match += f",email.ilike.%{term}%"
+            owners = supabase.table("users").select("id").or_(match).limit(50).execute().data
             if not owners:
                 return {"items": [], "next_cursor": None}
             query = query.in_("owner_id", [o["id"] for o in owners])
@@ -255,7 +270,9 @@ def sales(event_id: str, current_user: dict = Depends(get_current_user)):
         logger.warning("tier_sold_counts unavailable", exc_info=True)
     totals = (_sales_by_event(supabase, [event_id]) or {}).get(event_id, {"tickets_sold": 0, "revenue": 0.0})
 
-    orders = supabase.table("orders").select("status,total_amount").eq("event_id", event_id).limit(5000).execute().data
+    orders = fetch_all(
+        lambda: supabase.table("orders").select("status,total_amount").eq("event_id", event_id).order("id")
+    )
     return {
         "event_id": event_id,
         "capacity": event.get("capacity"),
@@ -277,14 +294,40 @@ def sales(event_id: str, current_user: dict = Depends(get_current_user)):
 # ---------------------------------------------------------------------------
 # Live check-ins
 # ---------------------------------------------------------------------------
+def _scan_totals(supabase, event_id: str) -> tuple[Counter, int, str | None]:
+    """(scans per gate, total scans, latest scan time) for one event.
+
+    The aggregate runs in the database. The fallback pages through every
+    scan row instead of trusting one request: PostgREST caps a response at
+    1,000 rows, so a plain select under-counts a large event silently (and
+    the dashboard would show "1000 of 4000 checked in" and never move).
+    """
+    try:
+        rows = supabase.rpc("event_checkin_by_gate", {"p_event_id": event_id}).execute().data
+        by_gate: Counter = Counter()
+        latest = None
+        for r in rows:
+            by_gate[r.get("gate_label") or "Unlabelled"] += int(r["scans"])
+            if r.get("last_scan_at") and (latest is None or r["last_scan_at"] > latest):
+                latest = r["last_scan_at"]
+        return by_gate, sum(by_gate.values()), latest
+    except Exception:  # noqa: BLE001
+        logger.warning("event_checkin_by_gate unavailable (apply migration 0011); paging scans", exc_info=True)
+
+    scan_rows = fetch_all(
+        lambda: supabase.table("ticket_scans").select("gate_label,scanned_at").eq("event_id", event_id).order("id")
+    )
+    by_gate = Counter((r.get("gate_label") or "Unlabelled") for r in scan_rows)
+    return by_gate, len(scan_rows), max((r["scanned_at"] for r in scan_rows), default=None)
+
+
 def checkin_snapshot(supabase, event: dict) -> dict:
     event_id = event["id"]
     issued = (
         supabase.table("tickets").select("id", count="exact").eq("event_id", event_id)
         .in_("status", gate_service.EXPECTED_STATUSES).execute().count
     ) or 0
-    scan_rows = supabase.table("ticket_scans").select("gate_label,scanned_at").eq("event_id", event_id).limit(20000).execute().data
-    by_gate = Counter((r.get("gate_label") or "Unlabelled") for r in scan_rows)
+    by_gate, checked_in, latest = _scan_totals(supabase, event_id)
 
     alerts = (
         supabase.table("scan_conflicts").select("*").eq("event_id", event_id)
@@ -300,13 +343,12 @@ def checkin_snapshot(supabase, event: dict) -> dict:
         if not g.get("revoked_at") and (ts := gate_service.parse_ts(g.get("last_used_at")))
         and (now - ts).total_seconds() < 120
     ]
-    latest = max((r["scanned_at"] for r in scan_rows), default=None)
 
     return {
         "event_id": event_id,
         "tickets_issued": issued,
-        "checked_in": len(scan_rows),
-        "remaining": max(0, issued - len(scan_rows)),
+        "checked_in": checked_in,
+        "remaining": max(0, issued - checked_in),
         "by_gate": [{"gate": g, "count": n} for g, n in by_gate.most_common()],
         "gates_online": len(live_gates),
         "gates_total": sum(1 for g in gates if not g.get("revoked_at")),
@@ -346,14 +388,47 @@ async def checkins_stream(event_id: str, request: Request, current_user: dict = 
     """
     event = await run_in_threadpool(rbac.event_for_permission, current_user, event_id, rbac.VIEW_ATTENDEES)
 
+    def still_allowed() -> bool:
+        try:
+            rbac.event_for_permission(current_user, event_id, rbac.VIEW_ATTENDEES)
+            return True
+        except HTTPException as exc:
+            if exc.status_code in (401, 403, 404):
+                return False
+            raise
+
     async def events():
         sentinel = object()
         last = sentinel
-        started = last_sent = time.monotonic()
+        redis_version = None
+        started = last_sent = last_auth = time.monotonic()
+        last_redis = None  # None = not read yet; a missing key is also None, so don't key off the value
         while time.monotonic() - started < STREAM_MAX_SECONDS:
             if await request.is_disconnected():
                 return
-            version = await run_in_threadpool(_live_version, event_id)
+            now = time.monotonic()
+
+            # Access was checked once, on connect. A stream can outlive that by
+            # half an hour, so a manager removed from the team (or a revoked
+            # role) must be cut off here, not at the next page load.
+            if now - last_auth >= STREAM_REAUTH_SECONDS:
+                last_auth = now
+                try:
+                    allowed = await run_in_threadpool(still_allowed)
+                except Exception:  # noqa: BLE001 - a database blip must not end the stream
+                    logger.warning("stream re-authorization failed; keeping the stream", exc_info=True)
+                    allowed = True
+                if not allowed:
+                    yield "event: forbidden\ndata: {}\n\n"
+                    return
+
+            # The local counter is free and catches everything done on this
+            # instance at once. Redis is only needed for changes made on other
+            # instances, so it is read slowly -- see STREAM_REDIS_POLL_SECONDS.
+            if last_redis is None or now - last_redis >= STREAM_REDIS_POLL_SECONDS:
+                last_redis = now
+                redis_version = await run_in_threadpool(_live_version, event_id)
+            version = (gate_service.local_live_version(event_id), redis_version)
             if version != last:
                 fresh = await run_in_threadpool(
                     lambda: checkin_snapshot(get_supabase(), _reload(event_id) or event)

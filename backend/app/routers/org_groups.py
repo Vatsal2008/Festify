@@ -1,13 +1,17 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app import rbac
 from app.authz import require_org_manager, require_super_admin
+from app.core.dbutil import fetch_all
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user, get_current_user_optional
 from app.routers.events import _enrich_events
 from app.schemas import OrgGroupCreate
 
 router = APIRouter(prefix="/org-groups", tags=["org-groups"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("")
@@ -45,6 +49,36 @@ def create_org_group(body: OrgGroupCreate, current_user: dict = Depends(get_curr
     return org_group
 
 
+RAN_STATUSES = ["live", "early_access", "on_sale", "sold_out", "ongoing", "completed", "expired"]
+
+
+def _events_run(supabase, org_group_id: str) -> int:
+    """How many events this organizer has actually run.
+
+    Counts the events table AND event_history, by event id. The hourly expiry
+    job eventually deletes an event's row and leaves only its history record;
+    counting the table alone made every organizer's "events run" shrink as
+    their old events aged out. Both hold a row for an event that is expired
+    but not yet purged, hence the union rather than a sum.
+    """
+    ids = {
+        r["id"] for r in fetch_all(
+            lambda: supabase.table("events").select("id")
+            .eq("org_group_id", org_group_id).in_("status", RAN_STATUSES).order("id")
+        )
+    }
+    try:
+        ids |= {
+            r["event_id"] for r in fetch_all(
+                lambda: supabase.table("event_history").select("event_id")
+                .eq("org_group_id", org_group_id).order("event_id")
+            )
+        }
+    except Exception:  # noqa: BLE001 - migration 0012 not applied yet
+        logger.warning("event_history unavailable; counting live rows only", exc_info=True)
+    return len(ids)
+
+
 @router.get("/{org_group_id}")
 def get_org_group(org_group_id: str, viewer: dict | None = Depends(get_current_user_optional)):
     """One organizer, with the counts and follow state the card shows.
@@ -73,14 +107,7 @@ def get_org_group(org_group_id: str, viewer: dict | None = Depends(get_current_u
     # Counted from events rather than read from successful_event_count,
     # which is only bumped by the scoring flow and sits at zero for any
     # organizer whose events have not been through it.
-    events_run = (
-        supabase.table("events")
-        .select("id", count="exact")
-        .eq("org_group_id", org_group_id)
-        .in_("status", ["live", "early_access", "on_sale", "sold_out", "ongoing", "completed"])
-        .execute()
-        .count
-    ) or 0
+    events_run = _events_run(supabase, org_group_id)
 
     is_following = False
     if viewer:
@@ -119,7 +146,6 @@ def list_org_events(
         supabase.table("events")
         .select("*")
         .eq("org_group_id", org_group_id)
-        .neq("status", "expired")
         .order("starts_at", desc=True)
         .limit(limit)
         .execute()

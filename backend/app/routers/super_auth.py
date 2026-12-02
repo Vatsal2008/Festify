@@ -20,6 +20,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from app.authz import require_super_admin
 from app.core import redis_client
 from app.core.config import settings
+from app.core.dbutil import escape_like
 from app.core.email_client import send_email
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
@@ -50,11 +51,13 @@ def is_approved_email(supabase, email: str) -> bool:
         return True
     rows = (
         supabase.table("super_admins")
-        .select("id, is_active")
-        .ilike("email", email)
+        .select("id, email, is_active")
+        .ilike("email", escape_like(email))
         .execute()
     )
-    return any(r.get("is_active", True) for r in rows.data)
+    # ilike is only for case-insensitivity (escaped above); the exact compare
+    # below is what stops "_" or "%" in a typed address matching an admin's.
+    return any(r.get("is_active", True) and (r.get("email") or "").strip().lower() == email for r in rows.data)
 
 
 def _find_or_create_user(supabase, email: str) -> dict:

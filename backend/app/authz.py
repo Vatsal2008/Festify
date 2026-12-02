@@ -2,6 +2,7 @@ from fastapi import HTTPException
 
 from app import rbac
 from app.core.config import settings
+from app.core.dbutil import escape_like
 from app.core.supabase_client import get_supabase
 
 
@@ -65,11 +66,14 @@ def is_super_admin(user: dict | None) -> bool:
     if email:
         by_email = (
             supabase.table("super_admins")
-            .select("id, is_active")
-            .ilike("email", email.strip().lower())
+            .select("id, email, is_active")
+            .ilike("email", escape_like(email.strip().lower()))
             .execute()
         )
-        if any(r.get("is_active", True) for r in by_email.data):
+        # Escaped above, and compared exactly here: "_" and "%" in the signed-in
+        # user's own address must not be able to match an admin's.
+        wanted = email.strip().lower()
+        if any(r.get("is_active", True) and (r.get("email") or "").strip().lower() == wanted for r in by_email.data):
             return True
 
     if not user.get("id"):

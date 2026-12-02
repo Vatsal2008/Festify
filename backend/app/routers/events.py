@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 import re
+import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -63,6 +64,11 @@ def _encode_cursor(sort: str, key, row_id: str) -> str:
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
+# ISO-8601 as PostgREST returns it: 2026-12-05T18:30:00+00:00 (optionally with
+# fractional seconds and "Z"). Deliberately has no comma, parenthesis or space.
+_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})?")
+
+
 def _decode_cursor(cursor: str, sort: str) -> tuple:
     try:
         padded = cursor + "=" * (-len(cursor) % 4)
@@ -71,6 +77,22 @@ def _decode_cursor(cursor: str, sort: str) -> tuple:
         raise HTTPException(status_code=400, detail="Invalid cursor")
     if cursor_sort != sort:
         raise HTTPException(status_code=400, detail="Cursor was issued for a different sort")
+
+    # The key and id are interpolated into an or() filter, so a cursor is
+    # input to a query language, not just an opaque token: base64 is no
+    # protection, a caller can encode anything. Accept only the exact shape
+    # this endpoint issues for the sort -- a number, or a timestamp, plus a
+    # UUID -- and nothing a filter parser could read as syntax.
+    column = SORTS[sort][0]
+    try:
+        row_id = str(uuid.UUID(str(row_id)))  # canonical form, whatever spelling came in
+        if column == "starts_at":
+            if not isinstance(key, str) or not _TIMESTAMP.fullmatch(key):
+                raise ValueError("timestamp")
+        elif isinstance(key, bool) or not isinstance(key, (int, float)) or key != key or abs(key) == float("inf"):
+            raise ValueError("number")
+    except (ValueError, AttributeError, TypeError):
+        raise HTTPException(status_code=400, detail="Invalid cursor")
     return key, row_id
 
 

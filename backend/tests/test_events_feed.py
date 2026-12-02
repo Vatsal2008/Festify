@@ -262,3 +262,42 @@ def test_event_detail_is_cached_but_flags_are_per_viewer(client, db, world, rpc)
     assert a.json()["is_wishlisted"] is True
     assert b.json()["is_wishlisted"] is False
     assert b.headers["X-Cache"] == "HIT"
+
+
+# --------------------------------------------------------------------------
+# A cursor is input to a query language: it must be exactly what we issued
+# --------------------------------------------------------------------------
+_UUID = "00000000-0000-0000-0000-000000000001"
+
+
+@pytest.mark.parametrize("sort, key, row_id", [
+    ("trending", "5,id.neq.0", _UUID),                          # an extra condition smuggled in via the key
+    ("trending", "5)),or(id.not.is.null", _UUID),
+    ("trending", 5, "x),or(id.not.is.null,id.eq.1"),            # ...or via the id
+    ("trending", 5, "not-a-uuid"),
+    ("trending", "5", _UUID),                                   # numbers are numbers
+    ("trending", True, _UUID),
+    ("trending", None, _UUID),
+    ("trending", float("nan"), _UUID),
+    ("price-asc", [5], _UUID),
+    ("date", "2026-01-01T00:00:00+00:00) or (x", _UUID),
+    ("date", "yesterday", _UUID),
+    ("date", 12345, _UUID),
+])
+def test_a_forged_cursor_is_rejected_before_it_reaches_the_query(client, db, world, rpc, sort, key, row_id):
+    from app.routers.events import _encode_cursor
+
+    db.reset_calls()
+    r = client.get(f"/events/feed?sort={sort}&cursor={_encode_cursor(sort, key, row_id)}")
+    assert r.status_code == 400, r.text
+    assert ("events", "select") not in db.calls, "the bad cursor must not be sent to the database"
+
+
+def test_a_hand_built_cursor_of_the_right_shape_still_works(client, db, world, rpc):
+    from app.routers.events import _encode_cursor
+
+    db.seed("events", _event(world.org["id"], "Only", hype=3))
+    numeric = _encode_cursor("trending", 10, _UUID)
+    assert client.get(f"/events/feed?sort=trending&cursor={numeric}").status_code == 200
+    when = _encode_cursor("date", "2099-01-01T10:00:00.123456+00:00", _UUID)
+    assert client.get(f"/events/feed?sort=date&cursor={when}").status_code == 200

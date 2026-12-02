@@ -228,28 +228,163 @@ def test_a_sync_reaches_the_dashboard_counters(client, db, world, stocked):
     assert [a["kind"] for a in alerts] == ["duplicate"]
 
 
+def _scan_row(stocked):
+    return {"ticket_id": stocked.tickets[1]["id"], "event_id": stocked.event["id"],
+            "day_number": 1, "scanned_at": _now().isoformat(), "gate_label": "South"}
+
+
+def _snapshots(body: str) -> list[dict]:
+    """The data of every `event: snapshot` frame (other events, e.g. `forbidden`, are not counted)."""
+    out = []
+    for frame in body.split("\n\n"):
+        lines = frame.splitlines()
+        if "event: snapshot" in lines:
+            out.extend(json.loads(line[6:]) for line in lines if line.startswith("data: "))
+    return out
+
+
 def test_stream_pushes_a_new_snapshot_when_something_changes(client, db, world, stocked, monkeypatch):
-    """No polling of the database: the version key moves, a snapshot is pushed."""
+    """No polling of the database: the change counter moves, a snapshot is pushed."""
+    from app.services import gate as gate_service
+
     monkeypatch.setattr(org_dashboard, "STREAM_POLL_SECONDS", 0.1)
     monkeypatch.setattr(org_dashboard, "STREAM_MAX_SECONDS", 3.0)
     monkeypatch.setattr(org_dashboard, "STREAM_KEEPALIVE_SECONDS", 1)
 
     def a_scan_happens():
-        db.seed("ticket_scans", {"ticket_id": stocked.tickets[1]["id"], "event_id": stocked.event["id"],
-                                 "day_number": 1, "scanned_at": _now().isoformat(), "gate_label": "South"})
-        redis_client.incr(f"live:{stocked.event['id']}:ver")
+        db.seed("ticket_scans", _scan_row(stocked))
+        gate_service.bump_live(stocked.event["id"])  # what every real writer calls
 
     threading.Timer(0.7, a_scan_happens).start()
     with client.stream("GET", f"/events/{stocked.event['id']}/checkins/stream", headers=world.h("manager")) as r:
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
         body = "".join(r.iter_text())
 
-    snapshots = [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
-    assert len(snapshots) == 2, "one on connect, one when the version key changed"
+    snapshots = _snapshots(body)
+    assert len(snapshots) == 2, "one on connect, one when the counter changed"
     assert [s["checked_in"] for s in snapshots] == [1, 2]
     assert ": keepalive" in body
+
+
+def test_stream_hears_about_changes_made_on_another_instance_through_redis(client, db, world, stocked, monkeypatch):
+    """Another instance can only reach this one through Redis, which is read slowly."""
+    monkeypatch.setattr(org_dashboard, "STREAM_POLL_SECONDS", 0.1)
+    monkeypatch.setattr(org_dashboard, "STREAM_REDIS_POLL_SECONDS", 0.3)
+    monkeypatch.setattr(org_dashboard, "STREAM_MAX_SECONDS", 2.5)
+
+    def a_scan_on_another_instance():
+        db.seed("ticket_scans", _scan_row(stocked))
+        redis_client.incr(f"live:{stocked.event['id']}:ver")  # no in-process bump: it happened elsewhere
+
+    threading.Timer(0.6, a_scan_on_another_instance).start()
+    with client.stream("GET", f"/events/{stocked.event['id']}/checkins/stream", headers=world.h("manager")) as r:
+        body = "".join(r.iter_text())
+    assert [s["checked_in"] for s in _snapshots(body)] == [1, 2]
+
+
+def test_idle_stream_barely_touches_redis(client, db, world, stocked, monkeypatch):
+    """~1,800 Redis commands an hour per open dashboard would exhaust a free
+    Upstash quota. With nothing changing, the stream must read it rarely."""
+    reads = []
+    real = org_dashboard._live_version
+    monkeypatch.setattr(org_dashboard, "_live_version", lambda event_id: (reads.append(1), real(event_id))[1])
+    monkeypatch.setattr(org_dashboard, "STREAM_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(org_dashboard, "STREAM_MAX_SECONDS", 1.5)  # ~30 polls
+
+    with client.stream("GET", f"/events/{stocked.event['id']}/checkins/stream", headers=world.h("manager")) as r:
+        "".join(r.iter_text())
+    assert len(reads) <= 2, f"{len(reads)} Redis reads in ~30 polls"
+
+
+def test_stream_ends_when_the_viewer_loses_access(client, db, world, stocked, monkeypatch):
+    """Access is checked on connect; a stream can outlive that by half an hour,
+    so a removed team member must be cut off while it is still open."""
+    monkeypatch.setattr(org_dashboard, "STREAM_POLL_SECONDS", 0.1)
+    monkeypatch.setattr(org_dashboard, "STREAM_REAUTH_SECONDS", 0.3)
+    monkeypatch.setattr(org_dashboard, "STREAM_MAX_SECONDS", 5.0)
+
+    def removed_from_the_team():
+        role = next(r for r in db.rows("org_member_roles") if r["user_id"] == world.users["manager"]["id"])
+        db.rows("org_member_roles").remove(role)
+
+    threading.Timer(0.5, removed_from_the_team).start()
+    with client.stream("GET", f"/events/{stocked.event['id']}/checkins/stream", headers=world.h("manager")) as r:
+        body = "".join(r.iter_text())  # returns early only if the server ended the stream
+    assert "event: forbidden" in body
+    assert len(_snapshots(body)) == 1, "nothing more is sent after access is lost"
 
 
 def test_stream_refuses_roles_without_attendee_access(client, world, stocked):
     r = client.get(f"/events/{stocked.event['id']}/checkins/stream", headers=world.h("security"))
     assert r.status_code == 403
+
+
+# --------------------------------------------------------------------------
+# Ended events, search rules and PostgREST's 1,000-row response cap
+# --------------------------------------------------------------------------
+def test_dashboard_keeps_an_ended_event_until_it_is_purged(client, world, stocked):
+    """The public stops seeing an event when it ends; its organizer must not.
+    They still need the attendee list and sales until retention closes."""
+    stocked.event["status"] = "expired"
+    body = _dash(client, world, "manager")
+    assert [e["id"] for e in body["events"]] == [stocked.event["id"]]
+    assert body["counts"]["completed"] == 1 and body["counts"]["upcoming"] == 0
+
+
+def test_staff_cannot_recover_an_email_by_searching_for_it(client, world, stocked):
+    """Staff see masked emails. If a search also matched the email, typing
+    'a', 'aa', 'aar' ... would reveal it a character at a time."""
+    url = f"/events/{stocked.event['id']}/attendees"
+    assert client.get(url, params={"q": "college.edu"}, headers=world.h("staff")).json()["items"] == []
+    assert client.get(url, params={"q": "aarav@"}, headers=world.h("staff")).json()["items"] == []
+    # ...but names still work for the person at the door,
+    found = client.get(url, params={"q": "Sharma"}, headers=world.h("staff")).json()["items"]
+    assert [i["name"] for i in found] == ["Aarav Sharma"]
+    assert "@" in found[0]["email"] and "aarav" not in found[0]["email"]  # still masked
+    # and a manager, who may see the address, may search it.
+    by_email = client.get(url, params={"q": "college.edu"}, headers=world.h("manager")).json()["items"]
+    assert len(by_email) == 2
+
+
+def test_one_or_two_character_searches_are_not_run(client, world, stocked):
+    url = f"/events/{stocked.event['id']}/attendees"
+    assert client.get(url, params={"q": "Aa"}, headers=world.h("manager")).json() == {"items": [], "next_cursor": None}
+
+
+def test_checkin_counts_survive_more_than_a_thousand_scans(client, db, world, stocked):
+    """PostgREST silently truncates a response at 1,000 rows. Without the
+    aggregate (or paging) a busy event's counter froze at 1000 of N."""
+    db.max_rows = 1000
+    event_id = stocked.event["id"]
+    for i in range(1200):
+        db.seed("ticket_scans", {"ticket_id": f"t{i}", "event_id": event_id, "day_number": 1,
+                                 "scanned_at": _now().isoformat(), "gate_label": "North" if i % 2 else "South"})
+    body = client.get(f"/events/{event_id}/checkins", headers=world.h("manager")).json()
+    assert body["checked_in"] == 1201  # the 1,200 plus the fixture's own
+    assert sum(g["count"] for g in body["by_gate"]) == 1201
+
+
+def test_checkin_snapshot_prefers_the_database_aggregate(client, db, world, stocked):
+    """With migration 0011 applied the grouping happens in Postgres: one small
+    round trip, no scan rows downloaded."""
+    event_id = stocked.event["id"]
+    db.rpcs["event_checkin_by_gate"] = lambda p_event_id: [
+        {"gate_label": "North", "scans": 4000, "last_scan_at": "2026-12-05T20:00:00+00:00"},
+        {"gate_label": None, "scans": 12, "last_scan_at": "2026-12-05T21:00:00+00:00"},
+    ]
+    db.reset_calls()
+    body = client.get(f"/events/{event_id}/checkins", headers=world.h("manager")).json()
+    assert body["checked_in"] == 4012
+    assert body["by_gate"] == [{"gate": "North", "count": 4000}, {"gate": "Unlabelled", "count": 12}]
+    assert body["last_scan_at"] == "2026-12-05T21:00:00+00:00"
+    assert ("ticket_scans", "select") not in db.calls
+
+
+def test_sales_and_payout_totals_are_not_truncated(client, db, world, stocked):
+    db.max_rows = 1000
+    event_id = stocked.event["id"]
+    for _ in range(1100):
+        db.seed("orders", {"event_id": event_id, "status": "paid", "total_amount": 10})
+        db.seed("org_payouts", {"org_group_id": world.org["id"], "net_amount": 5, "status": "simulated"})
+    assert client.get(f"/events/{event_id}/sales", headers=world.h("manager")).json()["orders_paid"] == 1100
+    assert _dash(client, world, "owner")["payouts"]["simulated_pending"] == 5500

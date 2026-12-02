@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from postgrest.exceptions import APIError
 
 from app import jobs
 from app.core.config import settings
@@ -120,6 +121,25 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         content={"detail": f"{type(exc).__name__}: {exc}"},
         headers=_cors_headers_for(request),
     )
+
+
+@app.exception_handler(APIError)
+async def database_error_handler(request: Request, exc: APIError):
+    """A malformed id in a URL is "not found", not a server error.
+
+    PostgREST answers ``/events/not-a-uuid`` with SQLSTATE 22P02 ("invalid
+    input syntax for type uuid"), which used to surface as a 500 and a
+    logged stack trace for what is simply a bad link. Registered for
+    APIError specifically so it runs inside the CORS middleware; every
+    other database error keeps the generic 500 handling above.
+    """
+    if getattr(exc, "code", None) == "22P02":
+        return JSONResponse(
+            status_code=404,
+            content={"detail": "Not found"},
+            headers=_cors_headers_for(request),
+        )
+    return await unhandled_exception_handler(request, exc)
 
 
 app.include_router(health.router)
