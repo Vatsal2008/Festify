@@ -118,9 +118,18 @@ $$;
 -- ----------------------------------------------------------------------------
 -- 4. expire_finished_events(): the hourly flip, in one statement
 -- ----------------------------------------------------------------------------
--- Marks every finished event expired and expires its unscanned tickets.
--- Returns the ids it just expired so the API can invalidate caches.
+-- Marks every event that RAN and is now over as expired, and expires its
+-- unscanned tickets. Returns the ids so the API can invalidate caches.
 -- Scanned/used tickets keep their status: they are history, not "expired".
+--
+-- Only events that actually ran are eligible. A cancelled or postponed event
+-- whose date has passed is NOT "finished": its buyers still need their order
+-- rows (there is no refund tooling in the app, and Razorpay holds the money),
+-- and the purge would otherwise delete them 30 days later. Drafts and events
+-- still pending approval never ran either, and 'expired' would overwrite the
+-- only record of what they were. All of those are left exactly as they are:
+-- they already stay off every public surface because the feed filters on
+-- status, not only on time.
 CREATE OR REPLACE FUNCTION expire_finished_events(p_now timestamptz DEFAULT now())
 RETURNS TABLE (event_id uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -129,7 +138,7 @@ BEGIN
   WITH done AS (
     UPDATE events e
        SET status = 'expired', expired_at = p_now
-     WHERE e.status <> 'expired'
+     WHERE e.status IN ('live', 'early_access', 'on_sale', 'sold_out', 'ongoing', 'completed')
        AND e.effective_end IS NOT NULL
        AND e.effective_end < p_now
     RETURNING e.id
@@ -183,6 +192,19 @@ DECLARE
   action text;
 BEGIN
   FOR r IN
+    -- "tree" is every table that hangs off events/tickets/orders/ticket_tiers
+    -- at ANY depth: a purge deletes the event, which cascades to its polls,
+    -- which must cascade to their votes, and so on. Rewriting only the
+    -- direct children leaves second-level foreign keys (poll votes, group
+    -- members) on NO ACTION, and one such row makes the whole delete fail.
+    WITH RECURSIVE tree(relid) AS (
+      SELECT 'public.events'::regclass::oid
+      UNION SELECT 'public.tickets'::regclass::oid
+      UNION SELECT 'public.orders'::regclass::oid
+      UNION SELECT 'public.ticket_tiers'::regclass::oid
+      UNION
+      SELECT c.conrelid FROM pg_constraint c JOIN tree t ON c.confrelid = t.relid WHERE c.contype = 'f'
+    )
     SELECT c.conname,
            c.conrelid::regclass  AS child,
            (c.conrelid::regclass)::text AS child_name,
@@ -193,12 +215,7 @@ BEGIN
       JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
      WHERE c.contype = 'f'
        AND c.confdeltype = 'a'
-       AND c.confrelid IN (
-         'public.events'::regclass,
-         'public.tickets'::regclass,
-         'public.orders'::regclass,
-         'public.ticket_tiers'::regclass
-       )
+       AND c.confrelid IN (SELECT relid FROM tree)
   LOOP
     IF (regexp_replace(r.child_name, '^public\.', ''), r.col) IN (
          ('org_payouts', 'order_id'),

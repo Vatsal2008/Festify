@@ -12,9 +12,14 @@
 --   (new)             staff      (attendees + check-in support)
 --
 -- Order of operations matters: the old CHECK is dropped first, rows are
--- rewritten, and only then is the new CHECK installed. Deploy the API after
--- this migration; the API also accepts the legacy names, so a short window
--- of overlap is harmless.
+-- rewritten, and only then is the new CHECK installed.
+--
+-- Deploy order: deploy the NEW API first, then run this. The new API reads
+-- both the legacy and the new role names, so it works before this runs; the
+-- only thing it cannot do until then is WRITE the new name 'owner' (creating
+-- an organizer, adding a team member), which the old CHECK rejects. The OLD
+-- API, by contrast, cannot read 'owner' at all, so running this while the old
+-- API is still serving would lock every organizer out until the deploy lands.
 
 -- Drop every CHECK that mentions `role`, whatever production named it (see
 -- the note in 0009 about constraint names).

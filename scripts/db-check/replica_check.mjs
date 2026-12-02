@@ -82,7 +82,7 @@ for (const f of fks) {
 console.log(`Replica of the live structure: ${tableCount}/${Object.keys(defs).length} tables, ${fkCount}/${fks.length} foreign keys`);
 
 // ---- 2. the migrations, in the order the deploy uses -----------------------
-const ORDER = ['0009', '0011', '0012', '0010'];
+const ORDER = ['0009', '0011', '0012', '0010', '0013'];
 console.log(`Applying migrations in deploy order: ${ORDER.join(' -> ')}`);
 for (const n of ORDER) {
   const file = fs.readdirSync(dir).find((f) => f.startsWith(n));
@@ -122,11 +122,16 @@ for (const [table, cols] of Object.entries(USES)) {
 }
 
 // ---- 4. behaviour that depends on the live foreign-key set ------------------
-const rules = await q(`SELECT c.conrelid::regclass::text AS child, a.attname AS col, c.confrelid::regclass::text AS parent, c.confdeltype AS rule
+// Every foreign key into a table that hangs off events/tickets/orders/ticket_tiers
+// at ANY depth (poll votes hang off polls, which hang off events).
+const rules = await q(`WITH RECURSIVE tree(relid) AS (
+    SELECT 'events'::regclass::oid UNION SELECT 'tickets'::regclass::oid UNION SELECT 'orders'::regclass::oid UNION SELECT 'ticket_tiers'::regclass::oid
+    UNION SELECT c.conrelid FROM pg_constraint c JOIN tree t ON c.confrelid=t.relid WHERE c.contype='f')
+  SELECT c.conrelid::regclass::text AS child, a.attname AS col, c.confrelid::regclass::text AS parent, c.confdeltype AS rule
   FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=c.conkey[1]
-  WHERE c.contype='f' AND c.confrelid IN ('events'::regclass,'tickets'::regclass,'orders'::regclass,'ticket_tiers'::regclass) ORDER BY 1,2`);
+  WHERE c.contype='f' AND c.confrelid IN (SELECT relid FROM tree) ORDER BY 1,2`);
 const left = rules.filter((r) => r.rule === 'a' || r.rule === 'r');
-left.length ? bad(`foreign keys still NO ACTION/RESTRICT: ${left.map((r) => `${r.child}.${r.col}`).join(', ')}`) : ok(`all ${rules.length} foreign keys into events/tickets/orders/ticket_tiers now cascade or null`);
+left.length ? bad(`foreign keys still NO ACTION/RESTRICT: ${left.map((r) => `${r.child}.${r.col}`).join(', ')}`) : ok(`all ${rules.length} foreign keys into the events/tickets/orders/ticket_tiers tree (any depth) now cascade or null`);
 const nulls = rules.filter((r) => r.rule === 'n').map((r) => `${r.child}.${r.col}`);
 console.log(`    SET NULL: ${nulls.join(', ')}`);
 console.log(`    CASCADE : ${rules.filter((r) => r.rule === 'c').map((r) => `${r.child}.${r.col}`).join(', ')}`);

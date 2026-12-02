@@ -60,8 +60,9 @@ await db.exec(`
     event_id uuid REFERENCES events(id),
     storage_path text, status text DEFAULT 'active', placement text, sort_order int DEFAULT 0, kind text DEFAULT 'image'
   );
-  -- The live project has this column; the repo's 0001 may not.
+  -- The live project has these columns; the repo's 0001 may not.
   ALTER TABLE ticket_theft_reports ADD COLUMN IF NOT EXISTS replacement_ticket_id uuid REFERENCES tickets(id);
+  ALTER TABLE user_groups ADD COLUMN IF NOT EXISTS event_id uuid REFERENCES events(id);
 
   -- Production's CHECK constraints predate the migration folder and need not
   -- carry the names 0001 gave them. Rename them to something else: a
@@ -103,6 +104,24 @@ const TK_SCANNED = await tk(T2, 'scanned', 100);
 await db.query(`INSERT INTO ticket_scans(ticket_id,day_number,scanned_at) VALUES ($1,1,now())`, [TK_SCANNED]);
 await db.query(`INSERT INTO org_payouts(org_group_id,order_id,gross_amount,platform_fee,net_amount) VALUES ($1,$2,200,20,180)`, [ORG, order]);
 await db.query(`INSERT INTO event_media(event_id,storage_path) VALUES ($1,'x/cover.jpg')`, [PAST]);
+
+// Second-level dependants: rows that hang off a CHILD of the event, not off the
+// event itself. A purge that only rewrites direct foreign keys fails on these.
+const GRP = (await one(`INSERT INTO user_groups(owner_id,event_id,name) VALUES ($1,$2,'Crew') RETURNING id`, [U.buyer, PAST])).id;
+await db.query(`INSERT INTO user_group_members(group_id,user_id,status) VALUES ($1,$2,'accepted')`, [GRP, U.buyer2]);
+const POLL = (await one(`INSERT INTO event_polls(event_id,question) VALUES ($1,'Move it?') RETURNING id`, [PAST])).id;
+await db.query(`INSERT INTO event_poll_votes(poll_id,user_id,vote) VALUES ($1,$2,true)`, [POLL, U.buyer]);
+await db.query(`INSERT INTO event_change_requests(event_id,poll_id,change_details) VALUES ($1,$2,'later')`, [PAST, POLL]);
+
+// Events that are OVER but never ran. 'expired' would overwrite the only record
+// of what they were, and the purge would then delete their paid orders.
+const NEVER_RAN = {};
+for (const st of ['cancelled', 'postponed', 'draft', 'pending']) {
+  NEVER_RAN[st] = await ev(`Past ${st}`, -30, -26, st);
+  const o = (await one(`INSERT INTO orders(event_id,buyer_id,quantity,total_amount,status) VALUES ($1,$2,1,500,'paid') RETURNING id`, [NEVER_RAN[st], U.buyer])).id;
+  const tr = await tier(NEVER_RAN[st], 500, 'GA');
+  await db.query(`INSERT INTO tickets(event_id,ticket_tier_id,order_id,owner_id,verify_code,price_paid,status) VALUES ($1,$2,$3,$4,md5(random()::text),500,'issued')`, [NEVER_RAN[st], tr, o, U.buyer]);
+}
 
 console.log('Migrations 0009-0012 (this change)');
 for (const f of files.filter((f) => f >= '0009')) await apply(f);
@@ -243,6 +262,11 @@ await check('deleting an event cascades to everything that hangs off it', async 
     const n = (await one(`SELECT count(*)::int AS n FROM ${t} WHERE ${col}=$1`, [PAST])).n;
     eq(n, 0, `${t} rows survived`);
   }
+  // Second level: rows that hang off a child (a group's members, a poll's votes).
+  eq((await one(`SELECT count(*)::int AS n FROM user_group_members WHERE group_id=$1`, [GRP])).n, 0, 'group members survived');
+  eq((await one(`SELECT count(*)::int AS n FROM user_groups WHERE id=$1`, [GRP])).n, 0, 'user group survived');
+  eq((await one(`SELECT count(*)::int AS n FROM event_poll_votes WHERE poll_id=$1`, [POLL])).n, 0, 'poll votes survived');
+  eq((await one(`SELECT count(*)::int AS n FROM event_polls WHERE id=$1`, [POLL])).n, 0, 'poll survived');
 });
 await check('the aggregate and the payout ledger survive the delete', async () => {
   eq((await one(`SELECT count(*)::int AS n FROM event_history WHERE event_id=$1`, [PAST])).n, 1, 'event_history was deleted with the event');
@@ -288,7 +312,48 @@ await check('deleting one ticket does not delete its order, or the order\'s othe
   eq((await one(`SELECT count(*)::int AS n FROM orders WHERE id=$1`, [o])).n, 0, 'purge left the order behind');
 });
 
-await check('re-running 0009-0012 is harmless', async () => {
+await check('expiry leaves cancelled / postponed / draft / pending events and their paid orders alone', async () => {
+  // PAST ran (status live) and was already expired by the earlier check; these never ran.
+  for (const [st, id] of Object.entries(NEVER_RAN)) {
+    const e = await one(`SELECT status, expired_at FROM events WHERE id=$1`, [id]);
+    eq([e.status, e.expired_at], [st, null], `${st} event was touched`);
+    eq((await one(`SELECT status FROM tickets WHERE event_id=$1`, [id])).status, 'issued', `${st} event's ticket was expired`);
+  }
+  const ids = (await q(`SELECT event_id FROM expire_finished_events(now() + interval '400 days')`)).map((r) => r.event_id);
+  truthy(!Object.values(NEVER_RAN).some((id) => ids.includes(id)), 'a far-future run still expired one of them');
+});
+
+await check('a ticket_scans row inserted without event_id (the old API) gets it from its ticket', async () => {
+  const t = await one(`SELECT id, event_id FROM tickets WHERE event_id=$1 LIMIT 1`, [NEVER_RAN.draft]);
+  const s = await one(`INSERT INTO ticket_scans(ticket_id,day_number,scanned_at) VALUES ($1,1,now()) RETURNING event_id`, [t.id]);
+  eq(s.event_id, t.event_id, 'event_id was not filled in');
+});
+
+await check('event_checkin_by_gate aggregates per gate', async () => {
+  await db.query(`INSERT INTO ticket_scans(ticket_id,event_id,day_number,scanned_at,gate_label) SELECT id, event_id, 2, now(), 'North' FROM tickets WHERE event_id=$1 LIMIT 1`, [NEVER_RAN.cancelled]);
+  const rows = await q(`SELECT gate_label, scans::int AS n FROM event_checkin_by_gate($1)`, [NEVER_RAN.cancelled]);
+  eq(rows, [{ gate_label: 'North', n: 1 }]);
+});
+
+await check('0013: every public table has row-level security, including the payout ledger', async () => {
+  const off = await q(`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND NOT c.relrowsecurity`);
+  eq(off, [], 'tables still without RLS');
+});
+
+await check('0013: the anon role cannot read payouts or unpublished events, but can still read live public ones', async () => {
+  await db.exec(`GRANT USAGE ON SCHEMA public TO anon; GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon;`);
+  await db.exec(`SET ROLE anon`);
+  try {
+    eq((await q(`SELECT 1 FROM org_payouts`)).length, 0, 'anon read org_payouts');
+    const seen = (await q(`SELECT DISTINCT status FROM events`)).map((r) => r.status);
+    truthy(!seen.some((s) => ['draft', 'pending', 'expired'].includes(s)), `anon saw ${seen.join(',')}`);
+    truthy(seen.includes('live') || seen.includes('cancelled'), 'anon lost access to public events altogether');
+    const tiers = await q(`SELECT 1 FROM ticket_tiers t JOIN events e ON e.id=t.event_id WHERE e.status='draft'`);
+    eq(tiers.length, 0, 'anon read tiers of a draft event');
+  } finally { await db.exec(`RESET ROLE`); }
+});
+
+await check('re-running 0009-0013 is harmless', async () => {
   for (const f of files.filter((f) => f >= '0009')) await db.exec(fs.readFileSync(path.join(dir, f), 'utf8'));
 });
 

@@ -61,6 +61,40 @@ UPDATE ticket_scans s
   FROM tickets t
  WHERE s.ticket_id = t.id AND s.event_id IS NULL;
 
+-- Between this migration and the API deploy the OLD API is still inserting
+-- scans without an event_id. Without this trigger those rows would keep a
+-- NULL event_id forever and silently vanish from every per-event count.
+CREATE OR REPLACE FUNCTION fill_scan_event_id() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.event_id IS NULL AND NEW.ticket_id IS NOT NULL THEN
+    SELECT t.event_id INTO NEW.event_id FROM tickets t WHERE t.id = NEW.ticket_id;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_ticket_scans_event_id ON ticket_scans;
+CREATE TRIGGER trg_ticket_scans_event_id
+  BEFORE INSERT ON ticket_scans
+  FOR EACH ROW EXECUTE FUNCTION fill_scan_event_id();
+
+-- Check-ins per gate as an aggregate. The dashboard used to download every
+-- scan row to count them, and PostgREST silently caps a response at its
+-- "Max rows" setting (1,000 by default on Supabase), so past 1,000 scans the
+-- live counters stopped moving.
+CREATE OR REPLACE FUNCTION event_checkin_by_gate(p_event_id uuid)
+RETURNS TABLE (gate_label text, scans bigint, last_scan_at timestamptz)
+LANGUAGE sql STABLE AS $$
+  SELECT s.gate_label, count(*), max(s.scanned_at)
+    FROM ticket_scans s
+   WHERE s.event_id = p_event_id
+   GROUP BY s.gate_label;
+$$;
+
+REVOKE ALL ON FUNCTION event_checkin_by_gate(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION event_checkin_by_gate(uuid) TO service_role;
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_ticket_scans_client
   ON ticket_scans (client_scan_id) WHERE client_scan_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_ticket_scans_event ON ticket_scans (event_id, scanned_at);
