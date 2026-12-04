@@ -70,11 +70,13 @@ class _Query:
         self.ignore_duplicates = ignore_duplicates
         return self
 
-    def update(self, payload):
+    def update(self, payload, count=None, **_):
+        self.want_count = count == "exact"
         self.op, self.payload = "update", payload
         return self
 
-    def delete(self):
+    def delete(self, count=None, **_):
+        self.want_count = count == "exact"
         self.op = "delete"
         return self
 
@@ -155,7 +157,8 @@ class _Query:
 
     def execute(self):
         self.db.calls.append((self.table, self.op))
-        if self.db.fail_tables.get(self.table):
+        fail = self.db.fail_tables.get(self.table)
+        if fail is True or fail == self.op:  # True: every op; or one op name
             raise RuntimeError(f"forced failure on {self.table}")
         if self.op == "insert":
             items = self.payload if isinstance(self.payload, list) else [self.payload]
@@ -187,11 +190,11 @@ class _Query:
             rows = self._match()
             for r in rows:
                 r.update(deepcopy(self.payload))
-            return _Result([deepcopy(r) for r in rows])
+            return _Result([deepcopy(r) for r in rows], len(rows) if self.want_count else None)
         if self.op == "delete":
             rows = self._match()
             self.db.tables[self.table] = [r for r in self._rows() if r not in rows]
-            return _Result([deepcopy(r) for r in rows])
+            return _Result([deepcopy(r) for r in rows], len(rows) if self.want_count else None)
 
         rows = self._match()
         count = len(rows)
@@ -376,6 +379,10 @@ class FakeRedis:
                 return -2
             exp = self.expiry.get(args[1])
             return -1 if exp is None else max(0, int(exp - time.time()))
+        if op == "SCAN":
+            # One pass returns everything; cursor "0" ends the walk.
+            pattern = args[args.index("MATCH") + 1] if "MATCH" in args else "*"
+            return ["0", [k for k in list(self.store) if self._alive(k) and fnmatch.fnmatch(k, pattern)]]
         if op == "KEYS":
             return [k for k in list(self.store) if self._alive(k) and fnmatch.fnmatch(k, args[1])]
         raise NotImplementedError(op)

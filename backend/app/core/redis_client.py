@@ -59,3 +59,16 @@ def ttl(key: str) -> int:
 
 def ping() -> bool:
     return command("PING") == "PONG"
+
+
+def scan_delete(pattern: str, batch: int = 200) -> int:
+    """Delete every key matching `pattern`. SCAN, not KEYS, so a large
+    keyspace is walked in steps instead of blocking Redis."""
+    cursor, deleted = "0", 0
+    while True:
+        cursor, keys = command("SCAN", cursor, "MATCH", pattern, "COUNT", batch)
+        if keys:
+            command("DEL", *keys)
+            deleted += len(keys)
+        if str(cursor) == "0":
+            return deleted

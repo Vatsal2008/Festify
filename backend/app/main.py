@@ -20,6 +20,7 @@ from app.routers import (
     gate,
     health,
     hype_reviews,
+    jobs,
     media,
     notifications,
     org_groups,
@@ -101,6 +102,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 
 app.include_router(health.router)
+app.include_router(jobs.router)
 app.include_router(auth.router)
 app.include_router(org_groups.router)
 app.include_router(events.router)

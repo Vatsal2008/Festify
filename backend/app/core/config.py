@@ -62,5 +62,13 @@ class Settings(BaseSettings):
     email_from: str = ""
     email_from_name: str = "Festify"
 
+    # Shared secret the scheduler sends as X-Cron-Secret to /internal/jobs/*.
+    # Empty disables those endpoints for the scheduler (super admins can
+    # still run them).
+    cron_secret: str = ""
+    # Days an expired event's personal data is kept before the purge may
+    # remove it. The purge only deletes when called with execute=true.
+    retention_days: int = 30
+
 
 settings = Settings()
