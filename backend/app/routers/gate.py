@@ -5,6 +5,7 @@ their QR while queuing; opening the gate lets scanners accept them.
 Organizers usually want the first a few minutes before the second, so
 the queue is ready before anyone reaches the door.
 """
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,6 +15,9 @@ from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 
 router = APIRouter(prefix="/events/{event_id}/gate", tags=["gate"])
+logger = logging.getLogger(__name__)
+# Ticket ids per IN (...) filter in the fallback count; keeps the URL short.
+CHUNK = 200
 
 
 def _event_or_404(supabase, event_id: str) -> dict:
@@ -24,6 +28,20 @@ def _event_or_404(supabase, event_id: str) -> dict:
 
 
 def _counts(supabase, event_id: str) -> dict:
+    """Issued vs checked-in for one event.
+
+    Counted in Postgres (migration 0011). The fallback used to send every
+    ticket id of the event back in one IN (...) filter, which overflows the
+    request URL on a large event; it now goes in chunks.
+    """
+    try:
+        rows = supabase.rpc("festify_gate_counts", {"p_event": event_id}).execute().data or []
+        if rows:
+            total, scanned = int(rows[0]["tickets_issued"]), int(rows[0]["checked_in"])
+            return {"tickets_issued": total, "checked_in": scanned, "remaining": max(0, total - scanned)}
+    except Exception:
+        logger.info("festify_gate_counts unavailable; using the chunked fallback")
+
     issued = (
         supabase.table("tickets")
         .select("id", count="exact")
@@ -37,14 +55,14 @@ def _counts(supabase, event_id: str) -> dict:
         supabase.table("tickets").select("id").eq("event_id", event_id).execute().data or []
     )]
     scanned = 0
-    if ticket_ids:
+    for i in range(0, len(ticket_ids), CHUNK):
         scans = (
             supabase.table("ticket_scans")
             .select("ticket_id", count="exact")
-            .in_("ticket_id", ticket_ids)
+            .in_("ticket_id", ticket_ids[i:i + CHUNK])
             .execute()
         )
-        scanned = scans.count or 0
+        scanned += scans.count or 0
 
     return {"tickets_issued": total, "checked_in": scanned, "remaining": max(0, total - scanned)}
 
