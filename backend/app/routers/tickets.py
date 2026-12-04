@@ -3,9 +3,11 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.authz import require_capability
+from app.core import qr_signing
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import TicketAssignCreate, TicketAssignmentRespond, TicketScanRequest
+from app.services.gate_scans import BLOCKED, QR_REASONS
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
@@ -89,6 +91,14 @@ def my_tickets(current_user: dict = Depends(get_current_user)):
         out.append({
             "id": t["id"],
             "verify_code": t.get("verify_code") if revealed else None,
+            # Signed when shown, so every ticket -- including ones bought
+            # before signing existed -- gets a code a gate can verify
+            # offline. None when signing is not configured: the QR then
+            # falls back to verify_code, checked online.
+            "qr_payload": (
+                qr_signing.sign_ticket(t, ev, tier.get("valid_days") or 1)
+                if revealed and t.get("status") in ("issued", "scanned") else None
+            ),
             "qr_revealed": revealed,
             "booking_code": (t.get("verify_code") or "")[:8].upper(),
             "status": "used" if t["id"] in scanned else t.get("status"),
@@ -151,9 +161,18 @@ def scan_ticket(body: TicketScanRequest, current_user: dict = Depends(get_curren
     # uppercased. Gate staff read that off the screen and type it, so an
     # exact match alone made manual entry impossible while scanning
     # worked perfectly.
-    ticket_result = supabase.table("tickets").select("*").eq("verify_code", code).execute()
+    if qr_signing.is_signed(code):
+        # Signed QR (F1.…): the signature proves the ticket id.
+        try:
+            payload = qr_signing.verify(code)
+        except qr_signing.QrError as e:
+            status = 409 if e.reason in ("not_yet_valid", "expired") else 404
+            raise HTTPException(status_code=status, detail=QR_REASONS[e.reason])
+        ticket_result = supabase.table("tickets").select("*").eq("id", payload.ticket_id).execute()
+    else:
+        ticket_result = supabase.table("tickets").select("*").eq("verify_code", code).execute()
 
-    if not ticket_result.data and len(code) >= 6:
+    if not ticket_result.data and len(code) >= 6 and not qr_signing.is_signed(code):
         prefix = code.lower()
         ticket_result = (
             supabase.table("tickets").select("*").ilike("verify_code", f"{prefix}%").execute()
@@ -197,12 +216,6 @@ def scan_ticket(body: TicketScanRequest, current_user: dict = Depends(get_curren
     # person at the door needs. Checking only "expired" meant a ticket
     # revoked after a theft report still admitted whoever held the old
     # QR -- which defeats the entire point of reissuing it.
-    BLOCKED = {
-        "expired": "This ticket has expired.",
-        "cancelled": "This ticket was cancelled.",
-        "revoked": "This ticket was revoked and replaced after a theft report. Ask for the current ticket.",
-        "theft_reported": "This ticket is frozen while a theft report is reviewed.",
-    }
     if ticket["status"] in BLOCKED:
         raise HTTPException(status_code=409, detail=BLOCKED[ticket["status"]])
 

@@ -70,5 +70,15 @@ class Settings(BaseSettings):
     # remove it. The purge only deletes when called with execute=true.
     retention_days: int = 30
 
+    # Ed25519 key that signs ticket QR payloads (base64url 32-byte seed)
+    # and its id. Generate with scripts/gen_qr_key.py. Unset: QRs stay the
+    # legacy plain code, verified online.
+    qr_signing_private_key: str = ""
+    qr_signing_key_id: str = ""
+    # Retired keys that must still verify: "kid:base64urlpub,kid2:...".
+    qr_verify_public_keys: str = ""
+    # Gate scanner tokens expire this long after the event ends.
+    gate_token_grace_hours: int = 6
+
 
 settings = Settings()
