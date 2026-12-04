@@ -10,9 +10,10 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from app.authz import is_super_admin, require_super_admin
-from app.core import redis_client
+from app.core import otp, ratelimit, redis_client
 from app.core.config import settings
-from app.core.email_client import send_email
+from app.core.email_client import EmailError, mask_email, send_email
+from app.core.email_client import http_error as email_http_error
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.routers.events import _enrich_events
@@ -687,7 +688,12 @@ def request_super_admin_code(current_user: dict = Depends(get_current_user)):
     if not email:
         raise HTTPException(status_code=400, detail="Your account has no email address.")
 
-    code = f"{secrets.randbelow(1_000_000):06d}"
+    ratelimit.enforce(
+        f"sa_stepup_rate:{current_user['id']}", 10, SUPER_ADMIN_OTP_TTL,
+        "Too many code requests. Wait a few minutes and try again.",
+    )
+
+    code = otp.new_code()
 
     # Send first, store second. Storing before sending leaves a valid code
     # sitting in Redis after a failed send -- accepted by the verify
@@ -704,28 +710,29 @@ def request_super_admin_code(current_user: dict = Depends(get_current_user)):
                 "Festify session. Sign out on all devices."
             ),
         )
-    except Exception as e:
-        logger.exception("Could not send super admin code to %s", email)
-        raise HTTPException(status_code=502, detail=str(e))
+    except EmailError as e:
+        raise email_http_error(e)
 
-    redis_client.set_with_ttl(f"sa_otp:{current_user['id']}", code, SUPER_ADMIN_OTP_TTL)
+    otp.store(f"sa_otp:{current_user['id']}", code, SUPER_ADMIN_OTP_TTL)
 
     # Never return the code itself; only where it went.
-    masked = email[0] + "***" + email[email.index("@"):] if "@" in email else "your email"
-    return {"sent_to": masked, "expires_in_seconds": SUPER_ADMIN_OTP_TTL}
+    return {
+        "sent_to": mask_email(email),
+        "expires_in_seconds": SUPER_ADMIN_OTP_TTL,
+        "resend_after_seconds": 30,
+    }
 
 
 @router.post("/auth/super-admin/verify-code")
 def verify_super_admin_code(body: SuperAdminOtpVerify, current_user: dict = Depends(get_current_user)):
     require_super_admin(current_user)
 
-    stored = redis_client.get(f"sa_otp:{current_user['id']}")
-    if not stored:
-        raise HTTPException(status_code=400, detail="No code pending, or it has expired. Request a new one.")
-    if body.code != stored:
-        raise HTTPException(status_code=400, detail="Incorrect code.")
+    # Constant-time comparison and a five-guess limit, both of which this
+    # endpoint lacked: it compared with != and allowed unlimited tries.
+    result = otp.verify(f"sa_otp:{current_user['id']}", body.code, SUPER_ADMIN_OTP_TTL)
+    if not result.ok:
+        otp.raise_for(result)
 
-    redis_client.delete(f"sa_otp:{current_user['id']}")
     # Short-lived grant: the panel re-verifies rather than trusting a
     # long-lived flag, so a stolen session is not permanently elevated.
     ticket = secrets.token_urlsafe(32)

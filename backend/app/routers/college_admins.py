@@ -4,6 +4,7 @@ from app.authz import require_super_admin
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import CollegeAdminCreate, CollegeAdminFlagCreate
+from app.services.notifications import notify
 
 router = APIRouter(prefix="/college-admins", tags=["college-admins"])
 
@@ -23,7 +24,25 @@ def add_college_admin(body: CollegeAdminCreate, current_user: dict = Depends(get
         )
         .execute()
     )
-    return inserted.data[0]
+
+    # Through the same failover path as every other email. A failed send
+    # does not undo the grant; the response says so and the admin screen
+    # shows it inline.
+    row = notify(
+        user_id=body.user_id,
+        type_key="admin_role_granted",
+        title="You are now a college admin on Festify",
+        body="Review organizer applications and your college's events from /admin.",
+        link="/admin",
+        email_subject="You have college admin access on Festify",
+        email_body=(
+            "You have been made a college admin on Festify.\n\n"
+            "Sign in as usual and open /admin to review organizer applications "
+            "and manage your college's events."
+        ),
+    )
+    sent = "email" in ((row or {}).get("channels") or [])
+    return {**inserted.data[0], "invite_email": {"sent": sent}}
 
 
 @router.get("")
