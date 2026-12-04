@@ -14,6 +14,7 @@ import { useAuth } from '@/lib/auth/AuthContext';
 import api, { apiError } from '@/lib/api/client';
 import { theftApi, ordersApi } from '@/lib/api/endpoints';
 import { queryKeys } from '@/constants/queryKeys';
+import { useWalletLive } from '@/lib/walletLive';
 import { useToast } from '@/store/uiStore';
 import { TicketIcon, AlertTriangleIcon, ArrowLeftIcon } from '@/components/icons/Icons';
 import { format } from 'date-fns';
@@ -30,14 +31,16 @@ export default function TicketWalletPage() {
   const qc = useQueryClient();
   const [activeTab, setActiveTab] = useState('Active');
 
+  // The gate changes this data from another device, so nothing local
+  // can invalidate it. The live stream says when to refetch; polling is
+  // the fallback while it is down.
+  const live = useWalletLive(user?.id);
   const ticketsQuery = useQuery({
     queryKey: queryKeys.tickets.wallet(user?.id),
     queryFn: fetchMyTickets,
     enabled: !!user,
-    // The gate changes this data from another device, so nothing local
-    // can invalidate it. Poll while the wallet is open.
     staleTime: 0,
-    refetchInterval: 15_000,
+    refetchInterval: live ? false : 15_000,
   });
 
   // A redirect-based payment (netbanking) can land the user back here
@@ -123,14 +126,16 @@ export function TicketDetailPage() {
   // The wallet list already carries everything this page shows, so read
   // the ticket out of that cached response rather than adding a
   // per-ticket endpoint round trip.
+  // This is the screen held up at the gate: the moment it is scanned it
+  // must stop looking valid. The live stream pushes that within ~3 s;
+  // tight polling is the fallback while it is down.
+  const live = useWalletLive(user?.id);
   const ticketsQuery = useQuery({
     queryKey: queryKeys.tickets.wallet(user?.id),
     queryFn: fetchMyTickets,
     enabled: !!user,
-    // This is the screen held up at the gate: the moment it is scanned
-    // it must stop looking valid, so poll tightly while it is open.
     staleTime: 0,
-    refetchInterval: 5_000,
+    refetchInterval: live ? false : 5_000,
   });
 
   const ticket = (ticketsQuery.data ?? []).find(t => t.id === id);

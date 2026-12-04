@@ -25,6 +25,8 @@ function parseFrame(frame) {
 /**
  * Subscribe to an SSE endpoint. Returns a function that closes it.
  * onEvent(name, parsedJson); onStatus('open' | 'reconnecting' | 'error', info)
+ * headers may be a function, called on every (re)connect, so a refreshed
+ * session token is picked up.
  */
 export function subscribe(path, { headers = {}, onEvent, onStatus } = {}) {
   const controller = new AbortController();
@@ -35,7 +37,7 @@ export function subscribe(path, { headers = {}, onEvent, onStatus } = {}) {
     while (!closed) {
       try {
         const res = await fetch(`${BASE_URL}${path}`, {
-          headers: { Accept: 'text/event-stream', ...headers },
+          headers: { Accept: 'text/event-stream', ...(typeof headers === 'function' ? headers() : headers) },
           signal: controller.signal,
           cache: 'no-store',
         });
