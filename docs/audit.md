@@ -41,16 +41,24 @@ production build.
 
 ### Baselines
 
-| Metric | Value | How |
-|---|---|---|
-| Main JS chunk | **685.9 kB** (200.9 kB gzip) | `npm run build` |
-| CSS | 87.7 kB (15.1 kB gzip) | same |
-| jsQR chunk | 130.0 kB (47.5 kB gzip), already lazy | same |
-| Route-level code splitting | none — every page in one chunk | `App.jsx` imports all pages eagerly |
-| Hero video | 983 kB MP4, `autoPlay` on every device incl. mobile/data-saver | `HomePage.jsx` |
-| Lint | 0 errors, 26 warnings | `npm run lint` |
-| Lighthouse mobile LCP | **not measured** — Lighthouse is not installed and installing it was out of scope; see §7 of the PR for the local LCP reading | — |
-| API p95 | **not measured** — no access to production timings; local backend has no database | — |
+| Metric | Before (`f8813c3`) | After (this branch) | How |
+|---|---|---|---|
+| Main JS chunk | **685.9 kB** (200.9 kB gzip) | **387.0 kB** (120.2 kB gzip), plus a 95.8 kB (34.7 kB gzip) API-client chunk | `npm run build` |
+| CSS | 87.7 kB (15.1 kB gzip) | 84.9 kB | same |
+| jsQR chunk | 130.0 kB (47.5 kB gzip), already lazy | unchanged, still lazy | same |
+| Route-level code splitting | none — every page in one chunk | every page is its own chunk (`React.lazy`) | `App.jsx` |
+| Hero video | 983 kB MP4, `autoPlay` on every device incl. mobile/data-saver | poster only below 768 px, on Save-Data, slow connections and reduced motion | `HomePage.jsx` |
+| Landing page, JS transferred | 195 KB | 166 KB | browser resource timing, local build, demo API |
+| Landing page, images transferred at ~1600 px | 677 KB | 93 KB (`srcset`) | same |
+| Landing page at 375 px | MP4 downloaded | no MP4 request | same |
+| Lint | 0 errors, 26 warnings | 0 errors, 26 warnings (same files, same counts) | `npm run lint` |
+| LCP | **not measured** in production | **not measured** in production. Local, unthrottled: first loads 176–208 ms (before) and 272 ms (after); repeat loads read ~3.5 s for *both* builds, which points at the in-app browser rather than the page. Neither number says anything about a phone on 4G. | `PerformanceObserver`, local build |
+| API p95 | **not measured** — no access to production timings | **not measured** — the only backend available here was the in-memory test double | — |
+
+The LCP < 2 s and p95 < 300 ms targets in the brief are therefore
+**unverified**. To check them after deploy: Lighthouse (mobile preset) on
+`/` and `/search`, and Render's response-time metrics or a timing
+middleware log for p95.
 
 ### Causes, by surface
 
@@ -82,7 +90,11 @@ production build.
   PostgREST URL exceeds proxy limits and the gate page errors. — **Fixed**
   (filter by event through the `tickets` relationship, counts only).
 - Gate page polls every 10 s; ticket pages poll every 5 s and 15 s;
-  notification badge every 60 s. — **Fixed** for the gate (SSE); others **Noted**.
+  notification badge every 60 s. — **Fixed** for the gate and the ticket
+  wallet/ticket screens (SSE: one refetch when something changes, no
+  polling while the stream is up; polling resumes if it drops). The 60 s
+  notification badge is **Noted** — one stream per signed-in user for a
+  badge did not seem worth a worker each.
 
 **Indexes**
 Only primary keys and the few `UNIQUE` constraints exist. Missing on the hot
@@ -140,18 +152,23 @@ Ordered by severity. "Route" is backend unless marked FE.
 
 ## 3. Mobile (< 768 px)
 
-Checked by reading CSS breakpoints and then in the in-app browser at 375 px
-and 1440 px against a local build (no backend data, so lists show their
-empty/error states).
+Checked by reading CSS breakpoints, then in the in-app browser at 375 px
+and 1440 px against a local build talking to a local demo API (see §6).
 
 - Super-admin and college-admin tables (`.admin-table`) overflow
   horizontally with no scroll container. — **Fixed** (wrapped, scrollable).
 - `DashboardShell` sidebar: hidden below 768 px with no way to open it
   (the `sidebarOpen` toggle has no button). Organizer pages were
   unreachable except by URL on phones. — **Fixed** by the Organizer-mode
-  layout (bottom nav on mobile).
+  layout (a scrolling tab row on phones, a left rail from 1024 px).
 - Search sort buttons were ~24 px tall (below the 44 px touch target). — **Fixed**.
 - Gate scanner: controls stacked below the camera, off-screen on 375×667. — **Fixed** in the new scanner.
+- Secondary, ghost and danger buttons were 40 px tall; category tags 30 px,
+  hype 33 px, wishlist 29 px. — **Fixed** (44 px buttons; tags, hype,
+  wishlist and "See all" get a 44 px hit area without changing their look).
+- The compact button size (`size="sm"`, 34 px) is still used in about 50
+  places in the older admin and attendee pages. — **Noted**; the new
+  organizer workspace, search and scanner do not use it.
 
 ---
 
@@ -190,3 +207,41 @@ errors), had a fixed 45 s cooldown unrelated to the server's limit, and
 treated "expired" and "wrong code" the same. `AdminManagementPage` used
 toasts only. — **Fixed** (distinct messages for send failure, 429 with
 `Retry-After`, expired, wrong code with attempts left).
+
+---
+
+## 6. Browser check (local build, not production)
+
+Run on 2026-12-04 in the in-app browser against a production build
+(`vite build`, served by `vite preview`) whose API URL pointed at a local
+demo server: the real FastAPI app over the test suite's in-memory
+Supabase and Redis doubles, seeded with one organization, eight events,
+a live event with six tickets, and a throwaway Ed25519 key and gate link.
+Nothing touched the live API, database, email or payments.
+
+| Area | What was exercised | Result |
+|---|---|---|
+| Landing, 375 px and ~1600 px | video vs poster, bytes, tap-target sizes | Poster only at 375 px; see §1 for bytes. Small hit areas found and **fixed** (§3). |
+| Search, 375 px | filter sheet, price filter, URL state, focus | Sheet opens, focus stays inside, "Free" narrows 8 → 2 and updates the URL. |
+| Organizer workspace, 1440 px and 375 px | all seven pages as an Owner | **Bug fixed:** dates showed "—", "Next up" listed the furthest events first, and ended events counted as upcoming — the pages read `starts_at` but the API sends `start_date`. **Bug fixed:** at 375 px the tab row stretched the page to 619 px; the Events and Team tables widened it again through a hidden header label. After the fixes every page is 375 px wide with no control under 44 px. |
+| Gate scanner, online | valid, repeat, tampered, already-scanned and unknown codes by manual entry | Admit / Already scanned / Don't admit (altered) / Already checked in / Unknown ticket — all correct; counts sync. The link token leaves the address bar on load. |
+| Gate scanner, offline | network cut inside the page (`fetch` stubbed, `navigator.onLine` false), then restored | Signed and legacy tickets admitted from the local list and queued; an unknown code is not admitted ("Can't check here"); a tampered code is refused. On reconnect the queue synced and the server count matched. **Bug fixed:** the "not counted yet" line included refused scans. |
+| Organizer live view | scan in one tab, watch the Gate page in another | Count moved 2 → 3 without a reload; a repeat scan appeared under Alerts. |
+| Ticket wallet | fan signed in; a ticket scanned at the gate | Wallet went from 4 to 3 valid after one refetch triggered by the stream, and made no further requests in the next 17 s (it used to poll every 15 s). |
+
+Not covered, and why:
+
+- **Camera scanning** of a printed or on-screen QR — the in-app browser
+  has no camera. Decoding is jsQR, unchanged; manual entry runs the same
+  verify path.
+- **A real offline reload** through the service worker. The worker only
+  registers in production builds and the check simulated offline inside
+  an open page; whether `/gate/<event>` reopens with no network after the
+  first visit needs a phone in airplane mode.
+- **Sound and vibration** feedback — not observable from here.
+- **Alerts** needed one change to the demo double: Postgres fills
+  `gate_scan_log.received_at` with `DEFAULT now()` (migration 0013), the
+  in-memory double has no column defaults. The stream filters on that
+  column, so without the stand-in no alert arrives. Covered for the API by
+  `tests/test_gate_scanner.py`.
+- **Production performance** (LCP, p95) — see §1.
