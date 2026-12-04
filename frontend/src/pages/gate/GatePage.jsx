@@ -14,7 +14,7 @@ import { subscribe } from '@/lib/sse';
 import { admitted, deviceId, kv } from '@/lib/gate/db';
 import {
   GateAuthError, authHeaders, cachedManifest, checkOnline, classify, fetchManifest, forget,
-  fromServer, lastSync, maxDays, newScan, pendingCount, record, savedToken, saveToken, sync,
+  fromServer, lastSync, maxDays, newScan, pendingAdmits, pendingCount, record, savedToken, saveToken, sync,
 } from '@/lib/gate/scanner';
 import { signal } from '@/lib/gate/feedback';
 import './gate.css';
@@ -191,6 +191,7 @@ export default function GatePage() {
   const [loadError, setLoadError] = useState(null);
   const [counts, setCounts] = useState(null);
   const [pending, setPending] = useState(0);
+  const [pendingIn, setPendingIn] = useState(0);
   const [syncedAt, setSyncedAt] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState(null);
@@ -221,13 +222,14 @@ export default function GatePage() {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
       await kv.set('lastEvent', eventId);
-      const [token, cached, admits, count, synced, dev] = await Promise.all([
+      const [token, cached, admits, count, countIn, synced, dev] = await Promise.all([
         savedToken(eventId), cachedManifest(eventId), admitted.forEvent(eventId),
-        pendingCount(eventId), lastSync(eventId), deviceId(),
+        pendingCount(eventId), pendingAdmits(eventId), lastSync(eventId), deviceId(),
       ]);
       if (cancelled) return;
       localAdmits.current = admits;
       setPending(count);
+      setPendingIn(countIn);
       setSyncedAt(synced);
       setMyDevice(dev);
       if (cached) {
@@ -285,6 +287,7 @@ export default function GatePage() {
       syncingRef.current = false;
       setSyncing(false);
       setPending(await pendingCount(eventId).catch(() => 0));
+      setPendingIn(await pendingAdmits(eventId).catch(() => 0));
     }
   }, [auth, eventId]);
 
@@ -335,7 +338,10 @@ export default function GatePage() {
       }
     } else if (v.queue) {
       await record(scan, v);
-      if (v.outcome === 'admitted') localAdmits.current.set(`${v.ticketId}|${day}`, scan.scanned_at);
+      if (v.outcome === 'admitted') {
+        localAdmits.current.set(`${v.ticketId}|${day}`, scan.scanned_at);
+        setPendingIn((p) => p + 1);
+      }
       setPending((p) => p + 1);
       if (navigator.onLine) setTimeout(doSync, 300);
     }
@@ -405,7 +411,7 @@ export default function GatePage() {
       {counts && (
         <p className="gate-counts">
           <strong>{counts.checked_in?.toLocaleString('en-IN')}</strong> in of {counts.tickets_issued?.toLocaleString('en-IN')}
-          {pending > 0 && <span> · {pending} here not counted yet</span>}
+          {pendingIn > 0 && <span> · {pendingIn} admitted here, not counted yet</span>}
         </p>
       )}
 

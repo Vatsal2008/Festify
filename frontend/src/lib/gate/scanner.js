@@ -142,6 +142,9 @@ export async function checkOnline(eventId, auth, scan) {
 const pickCounts = (r) => ({ tickets_issued: r.tickets_issued, checked_in: r.checked_in, remaining: r.remaining });
 
 export const pendingCount = async (eventId) => (await queue.forEvent(eventId)).length;
+/** Admissions on this device the server hasn't counted yet (refusals excluded). */
+export const pendingAdmits = async (eventId) =>
+  (await queue.forEvent(eventId)).filter((s) => s.local_outcome === 'admitted').length;
 export const lastSync = (eventId) => kv.get(`lastSync:${eventId}`);
 
 /**
