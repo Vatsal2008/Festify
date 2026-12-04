@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { PageShell, TealBand, CanvasBand } from '@/components/layout';
-import { EventCard } from '@/components/domain';
+import { EventCard, EventGridSkeleton } from '@/components/domain';
 import { Tag, RevealGrid, QueryBoundary } from '@/components/primitives';
 import { eventsApi } from '@/lib/api/endpoints';
 import { queryKeys } from '@/constants/queryKeys';
@@ -16,6 +16,51 @@ const CATEGORIES = [
   'Talk', 'Workshop', 'Party', 'Comedy', 'Theatre',
 ];
 
+/**
+ * Whether the hero may play its looping video. Never on data saver, on a
+ * slow connection, with reduced motion, or on a phone-sized screen: there
+ * the poster alone carries the hero, and it is the page's largest paint,
+ * so skipping a ~1 MB video makes the page usable sooner.
+ */
+function heroVideoAllowed() {
+  if (typeof window === 'undefined') return false;
+  const conn = navigator.connection;
+  if (conn?.saveData) return false;
+  if (['slow-2g', '2g', '3g'].includes(conn?.effectiveType)) return false;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  return window.matchMedia('(min-width: 768px)').matches;
+}
+
+function HeroBackdrop() {
+  const [video] = useState(heroVideoAllowed);
+  if (!video) {
+    return (
+      <img
+        className="home-hero-video"
+        src="/media/hero-poster.jpg"
+        alt=""
+        aria-hidden="true"
+        fetchPriority="high"
+        decoding="async"
+      />
+    );
+  }
+  return (
+    <video
+      className="home-hero-video"
+      autoPlay
+      loop
+      muted
+      playsInline
+      preload="metadata"
+      poster="/media/hero-poster.jpg"
+      aria-hidden="true"
+    >
+      <source src="/media/hero-stage-loop.mp4" type="video/mp4" />
+    </video>
+  );
+}
+
 /** A home section backed by a slice of the shared events query. */
 function EventSection({ query, pick, emptySub, variant }) {
   return (
@@ -25,6 +70,7 @@ function EventSection({ query, pick, emptySub, variant }) {
       emptyTitle="No events yet"
       emptySub={emptySub}
       loadingLabel="Loading events"
+      loadingFallback={<EventGridSkeleton count={3} />}
     >
       {(data) => (
         <RevealGrid className="events-grid">
@@ -71,17 +117,7 @@ export default function HomePage() {
           paddingBottom: 'var(--space-6xl)',
         }}
       >
-        <video
-          className="home-hero-video"
-          autoPlay
-          loop
-          muted
-          playsInline
-          poster="/media/hero-poster.jpg"
-          aria-hidden="true"
-        >
-          <source src="/media/hero-stage-loop.mp4" type="video/mp4" />
-        </video>
+        <HeroBackdrop />
         <div className="home-hero-scrim" aria-hidden="true" />
 
         <div className="home-hero">

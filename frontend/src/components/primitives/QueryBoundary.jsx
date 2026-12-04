@@ -13,6 +13,8 @@ export default function QueryBoundary({
   emptyTitle = 'Nothing here yet',
   emptySub = 'Check back soon.',
   loadingLabel = 'Loading',
+  // Optional: a skeleton shaped like the content, instead of a spinner.
+  loadingFallback,
   minHeight = 280,
 }) {
   // isPending is true for a *disabled* query too, and stays true
@@ -21,6 +23,7 @@ export default function QueryBoundary({
   // panel as a blank dark screen. A spinner is only right while a
   // request is genuinely in flight.
   if (query.isLoading || (query.isPending && query.isFetching)) {
+    if (loadingFallback) return loadingFallback;
     return (
       <div style={{ minHeight, display: 'grid', placeItems: 'center', gap: 'var(--space-lg)' }}>
         <Spinner size="lg" />

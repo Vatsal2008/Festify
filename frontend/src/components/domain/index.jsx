@@ -12,6 +12,8 @@ import Badge from '@/components/primitives/Badge';
 import Card from '@/components/primitives/Card';
 import Button from '@/components/primitives/Button';
 import { buildRoute } from '@/constants/routes';
+import { queryKeys } from '@/constants/queryKeys';
+import { CARD_SIZES, responsiveImage } from '@/lib/images';
 import { EVENT_STATE_LABELS, LEVEL_COLORS, LEVEL_LABELS } from '@/constants/eventStates';
 import {
   CalendarIcon, MapPinIcon, UsersIcon, ZapIcon, HeartIcon,
@@ -81,6 +83,23 @@ export function EventStateChip({ state }) {
   );
 }
 
+// ── EventGridSkeleton ────────────────────────────────────────────
+/** Placeholder cards in the grid's own shape, so nothing jumps on load. */
+export function EventGridSkeleton({ count = 6, label = 'Loading events' }) {
+  return (
+    <div className="events-grid" aria-busy="true" aria-label={label} role="status">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="event-card-skeleton" aria-hidden="true">
+          <div className="event-card-skeleton__image" />
+          <div className="event-card-skeleton__line event-card-skeleton__line--title" />
+          <div className="event-card-skeleton__line" />
+          <div className="event-card-skeleton__line event-card-skeleton__line--short" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ── EventCard ────────────────────────────────────────────────────
 export function EventCard({ event, variant = 'grid', showHypeButton = true, showWishlistButton = true }) {
   const [isHyped, setIsHyped] = useState(event.is_hyped);
@@ -129,6 +148,17 @@ export function EventCard({ event, variant = 'grid', showHypeButton = true, show
     },
   });
 
+  // Hovering or focusing a card fetches its detail page's code and data,
+  // so the click lands on a page that is already there.
+  const prefetch = () => {
+    import('@/pages/discovery/EventDetailPage').catch(() => {});
+    qc.prefetchQuery({
+      queryKey: queryKeys.events.detail(event.id),
+      queryFn: () => eventsApi.get(event.id),
+      staleTime: 60_000,
+    });
+  };
+
   const handleHype = (e) => {
     e.stopPropagation();
     if (!isAuthenticated) { navigate('/login'); return; }
@@ -149,15 +179,20 @@ export function EventCard({ event, variant = 'grid', showHypeButton = true, show
   };
 
   return (
-    <Card variant={cardVariant} padding="sm" onClick={() => navigate(buildRoute.eventDetail(event.id))} ariaLabel={`View ${event.title}`} className={cardClass}>
+    <Card variant={cardVariant} padding="sm" onClick={() => navigate(buildRoute.eventDetail(event.id))} ariaLabel={`View ${event.title}`} className={cardClass} onMouseEnter={prefetch} onFocus={prefetch}>
       {/* Image */}
       <div className="event-card__image-wrap">
         <img
-          src={coverFor(event)}
+          {...responsiveImage(coverFor(event), CARD_SIZES)}
           alt={event.title}
           className="event-card__image"
           loading="lazy"
+          decoding="async"
+          width={800}
+          height={450}
           onError={(e) => {
+            // srcset would win over a new src, so drop it first.
+            e.currentTarget.removeAttribute('srcset');
             e.currentTarget.src = COVER_FALLBACK;
           }}
         />
