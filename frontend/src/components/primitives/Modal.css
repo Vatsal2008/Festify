@@ -23,6 +23,24 @@
 .modal-panel--lg  { max-width: 760px; }
 .modal-panel--xl  { max-width: 960px; }
 .modal-panel--fullscreen { max-width: 100%; max-height: 100vh; height: 100%; border-radius: 0; }
+/* Bottom sheet on phones, an ordinary dialog from 768px. */
+.modal-panel--sheet { max-width: 560px; }
+@media (max-width: 767px) {
+  .modal-overlay:has(.modal-panel--sheet) { align-items: flex-end; padding: 0; }
+  .modal-panel--sheet {
+    max-width: 100%;
+    max-height: 88vh;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-bottom: none;
+    box-shadow: none;
+    animation: sheet-in var(--duration-slow) var(--ease-out);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+@keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .modal-overlay, .modal-panel { animation: none; }
+}
 
 .modal-header {
   display: flex; align-items: center; justify-content: space-between;
@@ -31,7 +49,7 @@
 }
 .modal-title { font-family: var(--font-display); font-size: var(--text-display-md); font-weight: 700; }
 .modal-close {
-  width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
   background: none; border: var(--border-hairline-teal); border-radius: var(--radius-sm);
   color: var(--color-ink); cursor: pointer; font-size: 18px; flex-shrink: 0; margin-left: auto;
   transition: background var(--duration-fast);
