@@ -50,6 +50,8 @@ PURGE_STEPS = [
     ("ticket_assignments", "group_id", "groups"),
     ("ticket_theft_reports", "ticket_id", "tickets"),
     ("event_reviews", "event_id", "event"),
+    ("gate_scan_log", "event_id", "event"),
+    ("gate_tokens", "event_id", "event"),
     ("notifications", "event_id", "event"),
     ("user_group_members", "group_id", "groups"),
     ("user_groups", "event_id", "event"),

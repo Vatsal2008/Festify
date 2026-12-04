@@ -18,6 +18,7 @@ from app.routers import (
     event_lifecycle,
     events,
     gate,
+    gate_scanner,
     health,
     hype_reviews,
     jobs,
@@ -103,6 +104,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 app.include_router(health.router)
 app.include_router(jobs.router)
+app.include_router(gate_scanner.router)
+app.include_router(gate_scanner.tokens_router)
 app.include_router(auth.router)
 app.include_router(org_groups.router)
 app.include_router(events.router)
