@@ -24,8 +24,11 @@ import { useToast } from '@/store/uiStore';
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const when = (iso, pattern = 'd MMM yyyy, h:mm a') => (iso ? format(new Date(iso), pattern) : '—');
 const soldOf = (e) => (e.tiers || []).reduce((a, t) => a + (t.sold_count || 0), 0);
+// Org events come through serialize_event (start_date/end_date); the
+// sales and gate payloads carry the columns (starts_at/ends_at).
+const startOf = (e) => e.start_date ?? e.starts_at;
 const isOver = (e, now = Date.now()) => {
-  const end = e.ends_at || e.starts_at;
+  const end = e.end_date ?? e.ends_at ?? startOf(e);
   return end ? new Date(end).getTime() < now : false;
 };
 
@@ -107,7 +110,7 @@ function EventPicker({ events, label = 'Event' }) {
       >
         <option value="" disabled>Choose an event</option>
         {events.map((e) => (
-          <option key={e.id} value={e.id}>{e.title} · {when(e.starts_at, 'd MMM')}</option>
+          <option key={e.id} value={e.id}>{e.title} · {when(startOf(e), 'd MMM')}</option>
         ))}
       </select>
     </label>
@@ -119,7 +122,7 @@ function useSelectedEvent(events) {
   const [params, setParams] = useSearchParams();
   const chosen = params.get('event');
   const fallback = useMemo(() => {
-    const upcoming = events.filter((e) => !isOver(e)).sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
+    const upcoming = events.filter((e) => !isOver(e)).sort((a, b) => new Date(startOf(a)) - new Date(startOf(b)));
     return upcoming[0] || events[0] || null;
   }, [events]);
   useEffect(() => {
@@ -152,7 +155,7 @@ export function OrgOverviewPage() {
   const events = eventsQuery.data ?? [];
   const upcoming = events
     .filter((e) => !isOver(e))
-    .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
+    .sort((a, b) => new Date(startOf(a)) - new Date(startOf(b)));
   const canGate = can(CAPS.SCANNER_USE, CAPS.CHECKIN_ASSIST, CAPS.EVENTS_EDIT);
 
   return (
@@ -193,7 +196,7 @@ export function OrgOverviewPage() {
               <li key={e.id} className="ws-card ws-row" style={{ justifyContent: 'space-between' }}>
                 <div style={{ minWidth: 0 }}>
                   <p style={{ fontWeight: 700 }}>{e.title}</p>
-                  <p className="type-body-xs">{when(e.starts_at)} · {soldOf(e)} sold</p>
+                  <p className="type-body-xs">{when(startOf(e))} · {soldOf(e)} sold</p>
                 </div>
                 <div className="ws-row">
                   {e.state && <EventStateChip state={e.state} />}
@@ -246,7 +249,7 @@ export function OrgEventsListPage() {
               {events.map((e) => (
                 <tr key={e.id}>
                   <td><strong>{e.title}</strong></td>
-                  <td>{when(e.starts_at)}</td>
+                  <td>{when(startOf(e))}</td>
                   <td>{e.state && <EventStateChip state={e.state} />}</td>
                   <td className="num">{soldOf(e).toLocaleString('en-IN')}</td>
                   <td>
