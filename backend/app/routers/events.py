@@ -1,6 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+import logging
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+
+from app import pagination
 
 from app.authz import is_college_admin, is_super_admin, org_roles, require_capability
+from app.core import cache
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user, get_current_user_optional
 from app.routers.media import BUCKET as MEDIA_BUCKET
@@ -8,16 +14,91 @@ from app.schemas import EventCreate, TicketTierCreate
 from app.serializers import serialize_event, serialize_tier
 
 router = APIRouter(prefix="/events", tags=["events"])
+logger = logging.getLogger(__name__)
 
 BUCKET = "event-banners"
 
 
-def _enrich_events(supabase, events: list[dict], viewer: dict | None) -> list[dict]:
-    """Attach organizer, tiers, hype and wishlist state to raw event rows.
+LIST_COLUMNS = (
+    "id, title, category, visibility, status, venue, starts_at, ends_at, capacity, "
+    "waitlist_enabled, org_group_id, college_id, sales_close_at, edit_lock_at"
+)
+ORG_COLUMNS = "id, name, trust_tier, successful_event_count, score"
+TIER_COLUMNS = (
+    "id, event_id, name, price, pool_capacity, is_college_only, valid_days, "
+    "min_team_size, max_team_size_override"
+)
 
-    Batched deliberately: one query per related table for the whole page
-    of events rather than per-event lookups, so a 20-event list stays at
-    a handful of round trips instead of ~100.
+
+def _rpc_rows(supabase, name: str, params: dict) -> list[dict] | None:
+    """Call an aggregate function from migration 0011; None if unavailable."""
+    try:
+        return supabase.rpc(name, params).execute().data or []
+    except Exception:
+        logger.info("rpc %s unavailable; using the row-count fallback", name)
+        return None
+
+
+def _sold_by_tier(supabase, tier_ids: list[str]) -> dict[str, int]:
+    if not tier_ids:
+        return {}
+    rows = _rpc_rows(supabase, "festify_tier_sold", {"tier_ids": tier_ids})
+    if rows is not None:
+        return {r["tier_id"]: int(r["sold"]) for r in rows}
+    sold: dict[str, int] = {}
+    for row in (
+        supabase.table("tickets").select("ticket_tier_id")
+        .in_("ticket_tier_id", tier_ids).in_("status", ["issued", "scanned"]).execute().data or []
+    ):
+        sold[row["ticket_tier_id"]] = sold.get(row["ticket_tier_id"], 0) + 1
+    return sold
+
+
+def _event_stats(supabase, event_ids: list[str]) -> dict[str, dict]:
+    """hype_count, review_count and rating_sum per event."""
+    rows = _rpc_rows(supabase, "festify_event_stats", {"event_ids": event_ids})
+    if rows is not None:
+        return {
+            r["event_id"]: {
+                "hype_count": int(r["hype_count"]),
+                "review_count": int(r["review_count"]),
+                "rating_sum": int(r["rating_sum"]),
+            }
+            for r in rows
+        }
+    stats = {eid: {"hype_count": 0, "review_count": 0, "rating_sum": 0} for eid in event_ids}
+    for h in supabase.table("event_hypes").select("event_id").in_("event_id", event_ids).execute().data or []:
+        stats[h["event_id"]]["hype_count"] += 1
+    for r in supabase.table("event_reviews").select("event_id, rating").in_("event_id", event_ids).execute().data or []:
+        stats[r["event_id"]]["review_count"] += 1
+        stats[r["event_id"]]["rating_sum"] += r.get("rating") or 0
+    return stats
+
+
+def viewer_flags(supabase, event_ids: list[str], viewer: dict | None) -> tuple[set, set]:
+    """Which of these events the viewer has hyped and wishlisted."""
+    if not viewer or not event_ids:
+        return set(), set()
+    hyped = {
+        h["event_id"]
+        for h in supabase.table("event_hypes").select("event_id")
+        .eq("user_id", viewer["id"]).in_("event_id", event_ids).execute().data or []
+    }
+    wishlisted = {
+        w["event_id"]
+        for w in supabase.table("event_wishlist").select("event_id")
+        .eq("user_id", viewer["id"]).in_("event_id", event_ids).execute().data or []
+    }
+    return hyped, wishlisted
+
+
+def _enrich_events(supabase, events: list[dict], viewer: dict | None) -> list[dict]:
+    """Attach organizer, tiers, hype, reviews, cover and viewer state.
+
+    Batched: one query per related table for the whole page, and counts
+    come from Postgres aggregates rather than from fetching every hype,
+    review and ticket row and counting them here -- which made a list's
+    cost grow with every ticket ever sold.
     """
     if not events:
         return []
@@ -27,51 +108,20 @@ def _enrich_events(supabase, events: list[dict], viewer: dict | None) -> list[di
 
     orgs_by_id = {}
     if org_ids:
-        orgs = supabase.table("org_groups").select("*").in_("id", org_ids).execute()
+        orgs = supabase.table("org_groups").select(ORG_COLUMNS).in_("id", org_ids).execute()
         orgs_by_id = {o["id"]: o for o in orgs.data}
 
-    tiers = supabase.table("ticket_tiers").select("*").in_("event_id", event_ids).execute()
+    tiers = supabase.table("ticket_tiers").select(TIER_COLUMNS).in_("event_id", event_ids).execute()
     tiers_by_event: dict[str, list[dict]] = {}
     for t in tiers.data:
         tiers_by_event.setdefault(t["event_id"], []).append(t)
 
-    # Sold counts, so the UI can show "N left" and a capacity bar.
-    tier_ids = [t["id"] for t in tiers.data]
-    sold_by_tier: dict[str, int] = {}
-    if tier_ids:
-        sold = (
-            supabase.table("tickets")
-            .select("ticket_tier_id")
-            .in_("ticket_tier_id", tier_ids)
-            .in_("status", ["issued", "scanned"])
-            .execute()
-        )
-        for row in sold.data:
-            sold_by_tier[row["ticket_tier_id"]] = sold_by_tier.get(row["ticket_tier_id"], 0) + 1
-
-    hypes = supabase.table("event_hypes").select("event_id, user_id").in_("event_id", event_ids).execute()
-    hype_count_by_event: dict[str, int] = {}
-    hyped_by_viewer: set[str] = set()
-    for h in hypes.data:
-        hype_count_by_event[h["event_id"]] = hype_count_by_event.get(h["event_id"], 0) + 1
-        if viewer and h["user_id"] == viewer["id"]:
-            hyped_by_viewer.add(h["event_id"])
-
-    wishlisted: set[str] = set()
-    if viewer:
-        wl = (
-            supabase.table("event_wishlist")
-            .select("event_id")
-            .eq("user_id", viewer["id"])
-            .in_("event_id", event_ids)
-            .execute()
-        )
-        wishlisted = {w["event_id"] for w in wl.data}
+    sold_by_tier = _sold_by_tier(supabase, [t["id"] for t in tiers.data])
+    stats = _event_stats(supabase, event_ids)
+    hyped_by_viewer, wishlisted = viewer_flags(supabase, event_ids, viewer)
 
     # Cover comes from uploaded media. An explicit 'cover' wins; failing
-    # that the first gallery image stands in, so an organiser who
-    # uploaded photos without nominating one still gets a card image
-    # rather than a placeholder.
+    # that the first gallery image stands in.
     media = (
         supabase.table("event_media")
         .select("event_id, storage_path, placement, sort_order, kind")
@@ -94,29 +144,22 @@ def _enrich_events(supabase, events: list[dict], viewer: dict | None) -> list[di
     for eid, url in fallback_by_event.items():
         cover_by_event.setdefault(eid, url)
 
-    reviews = supabase.table("event_reviews").select("event_id, rating").in_("event_id", event_ids).execute()
-    review_stats: dict[str, dict] = {}
-    for r in reviews.data:
-        s = review_stats.setdefault(r["event_id"], {"total": 0, "count": 0})
-        s["total"] += r["rating"] or 0
-        s["count"] += 1
-
     out = []
     for e in events:
-        stats = review_stats.get(e["id"])
+        st = stats.get(e["id"]) or {"hype_count": 0, "review_count": 0, "rating_sum": 0}
         out.append(
             serialize_event(
                 e,
                 org=orgs_by_id.get(e.get("org_group_id")),
                 tiers=tiers_by_event.get(e["id"], []),
                 sold_by_tier=sold_by_tier,
-                hype_count=hype_count_by_event.get(e["id"], 0),
+                hype_count=st["hype_count"],
                 is_hyped=e["id"] in hyped_by_viewer,
                 is_wishlisted=e["id"] in wishlisted,
                 cover_image=cover_by_event.get(e["id"]),
                 review_stats={
-                    "avg_rating": round(stats["total"] / stats["count"], 1) if stats and stats["count"] else None,
-                    "review_count": stats["count"] if stats else 0,
+                    "avg_rating": round(st["rating_sum"] / st["review_count"], 1) if st["review_count"] else None,
+                    "review_count": st["review_count"],
                 },
             )
         )
@@ -166,47 +209,112 @@ def create_event(body: EventCreate, current_user: dict = Depends(get_current_use
         )
         .execute()
     )
+    cache.invalidate()
     return _enrich_events(supabase, inserted.data, current_user)[0]
 
 
-@router.get("")
-def list_events(
-    q: str | None = None,
-    category: str | None = None,
-    sort: str = "trending",
-    limit: int = Query(60, le=200),
-    viewer: dict | None = Depends(get_current_user_optional),
-):
+PUBLIC_STATUSES = ["live", "early_access", "on_sale", "sold_out", "ongoing", "completed"]
+# An event with no end time is treated as over this long after it starts.
+NO_END_GRACE = timedelta(hours=24)
+LIST_TTL = 60
+
+
+def not_finished(query, now: datetime):
+    """Exclude finished events at the query level.
+
+    Applied on every public read, so an event drops out of discovery the
+    moment it ends -- not when the hourly expiry job next runs.
+    """
+    cutoff = (now - NO_END_GRACE).isoformat()
+    return query.or_(f'ends_at.gte."{now.isoformat()}",and(ends_at.is.null,starts_at.gte."{cutoff}")')
+
+
+def _public_page(q, category, sort, limit, cursor, college_id, date_from, date_to, price_max):
     supabase = get_supabase()
-    # Drafts and cancelled events must never appear in public discovery.
-    # Filtering on visibility alone let an unfinished draft show up on
-    # the homepage the moment it was created, since visibility defaults
-    # to public and status defaults to draft.
-    PUBLIC_STATUSES = ["live", "early_access", "on_sale", "sold_out", "ongoing", "completed"]
+    now = datetime.now(timezone.utc)
+    # Drafts and cancelled events must never appear in public discovery,
+    # nor finished ones.
     query = (
         supabase.table("events")
-        .select("*")
+        .select(LIST_COLUMNS)
         .eq("visibility", "public")
         .in_("status", PUBLIC_STATUSES)
     )
+    query = not_finished(query, now)
 
     if category and category != "All":
         query = query.eq("category", category)
+    if college_id:
+        query = query.eq("college_id", college_id)
+    if date_from:
+        query = query.gte("starts_at", date_from)
+    if date_to:
+        query = query.lte("starts_at", date_to)
     if q:
-        # Match title or venue, mirroring the client-side search this replaces.
-        query = query.or_(f"title.ilike.%{q}%,venue.ilike.%{q}%")
+        term = q.replace(",", " ").replace("(", " ").replace(")", " ").strip()
+        if term:
+            query = query.or_(f"title.ilike.%{term}%,venue.ilike.%{term}%")
 
-    result = query.order("starts_at").limit(limit).execute()
-    events = _enrich_events(supabase, result.data, viewer)
+    query = pagination.after(query, "starts_at", cursor)
+    rows = query.order("starts_at").order("id").limit(limit + 1).execute().data or []
+    page = pagination.page(rows, limit, "starts_at")
+    events = _enrich_events(supabase, page["items"], None)
 
+    if price_max is not None:
+        events = [e for e in events if not e["tiers"] or min(t["price"] for t in e["tiers"]) <= price_max]
+
+    # Within the page only: trending and price are re-orderings of the
+    # soonest upcoming events, which is the set discovery shows.
     if sort == "trending":
         events.sort(key=lambda e: e["hype_count"], reverse=True)
     elif sort == "price-asc":
         events.sort(key=lambda e: min([t["price"] for t in e["tiers"]], default=0))
     elif sort == "price-desc":
         events.sort(key=lambda e: max([t["price"] for t in e["tiers"]], default=0), reverse=True)
+    return {"items": events, "next_cursor": page["next_cursor"]}
 
-    return events
+
+@router.get("")
+def list_events(
+    response: Response,
+    q: str | None = None,
+    category: str | None = None,
+    sort: str = "trending",
+    limit: int = Query(60, ge=1, le=200),
+    cursor: str | None = None,
+    college_id: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    price_max: float | None = None,
+    paged: bool = False,
+    viewer: dict | None = Depends(get_current_user_optional),
+):
+    """Public, upcoming events.
+
+    Cached in Redis for a minute per parameter set (viewer-independent);
+    the viewer's own hype/wishlist flags are laid over the cached page.
+    `paged=true` returns {items, next_cursor}; without it the response is
+    the bare list the existing client expects.
+    """
+    params = {
+        "q": (q or "").strip().lower(), "category": category, "sort": sort, "limit": limit,
+        "cursor": cursor, "college_id": college_id, "date_from": date_from, "date_to": date_to,
+        "price_max": price_max,
+    }
+    page, hit = cache.get_or_compute(
+        cache.EVENTS, params, LIST_TTL,
+        lambda: _public_page(q, category, sort, limit, cursor, college_id, date_from, date_to, price_max),
+    )
+    response.headers["X-Cache"] = "HIT" if hit else "MISS"
+
+    items = page["items"]
+    if viewer and items:
+        hyped, wishlisted = viewer_flags(get_supabase(), [e["id"] for e in items], viewer)
+        items = [{**e, "is_hyped": e["id"] in hyped, "is_wishlisted": e["id"] in wishlisted} for e in items]
+
+    if paged:
+        return {"items": items, "next_cursor": page["next_cursor"]}
+    return items
 
 
 UNPUBLISHED_STATUSES = {"draft", "pending"}
@@ -260,6 +368,7 @@ def create_ticket_tier(
         )
         .execute()
     )
+    cache.invalidate()
     return serialize_tier(inserted.data[0], 0)
 
 

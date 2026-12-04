@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from app.authz import is_super_admin
+from app.core import cache
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.routers.events import _enrich_events
@@ -207,6 +208,7 @@ def moderate_event(
     )
     if not updated:
         raise HTTPException(status_code=500, detail="The update did not apply.")
+    cache.invalidate()
 
     _audit(
         supabase, current_user["id"], "college_admin.event_state_changed", "event", event_id,

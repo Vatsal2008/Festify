@@ -5,6 +5,7 @@ import razorpay.errors
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.razorpay_client import get_razorpay
+from app.core import cache
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import OrderCreate, PaymentVerifyRequest
@@ -226,6 +227,7 @@ def _issue_tickets_for_order(supabase, order: dict, razorpay_payment_id: str) ->
         for _ in range(order["quantity"])
     ]
     tickets_inserted = supabase.table("tickets").insert(tickets_to_create).execute()
+    cache.invalidate()  # sold counts on the public list
 
     updated_order = (
         supabase.table("orders")

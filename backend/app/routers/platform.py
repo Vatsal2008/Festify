@@ -21,6 +21,7 @@ from app.authz import (
 from app.core import otp, ratelimit
 from app.core.email_client import EmailError, mask_email, send_email
 from app.core.email_client import http_error as email_http_error
+from app.core import cache
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user, get_token_claims
 from app.routers.events import _enrich_events
@@ -343,6 +344,7 @@ def update_any_event(
     updated = supabase.table("events").update(patch).eq("id", event_id).execute().data
     if not updated:
         raise HTTPException(status_code=500, detail="The update did not apply.")
+    cache.invalidate()
 
     # Record only what actually changed, with both sides of each change,
     # so the log can answer "what was this before" without a snapshot.

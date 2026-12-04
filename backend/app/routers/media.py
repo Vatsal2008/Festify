@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 
 from app.authz import require_capability, super_admin
+from app.core import cache
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 
@@ -217,6 +218,7 @@ async def upload_media(
         .execute()
         .data[0]
     )
+    cache.invalidate()
     return _serialize(supabase, row)
 
 
@@ -285,6 +287,7 @@ def attach_youtube(event_id: str, body: dict, current_user: dict = Depends(get_c
     if placement == "hero_video":
         supabase.table("events").update({"youtube_video_id": video_id}).eq("id", event_id).execute()
 
+    cache.invalidate()
     return _serialize(supabase, row)
 
 
@@ -350,6 +353,7 @@ def update_media(
     ).execute()
     if not result.data:
         raise HTTPException(status_code=404, detail="Media not found")
+    cache.invalidate()
     return _serialize(supabase, result.data[0])
 
 
@@ -371,6 +375,7 @@ def reorder_media(event_id: str, body: dict, current_user: dict = Depends(get_cu
         supabase.table("event_media").update({"sort_order": index}).eq("id", media_id).eq(
             "event_id", event_id
         ).execute()
+    cache.invalidate()
     return list_media(event_id)
 
 
@@ -542,4 +547,5 @@ def delete_media(event_id: str, media_id: str, current_user: dict = Depends(get_
     )
     if not result.data:
         raise HTTPException(status_code=404, detail="Media not found")
+    cache.invalidate()
     return {"removed": media_id}
