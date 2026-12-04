@@ -103,10 +103,16 @@ export default function AdminManagementPage() {
   // searching the users table would not find them.
   const addSuper = useMutation({
     mutationFn: (email) => superAuthApi.addAdmin(email),
-    onSuccess: (_d, email) => {
+    onSuccess: (d, email) => {
       qc.invalidateQueries({ queryKey: ['super-admins'] });
       setNewAdminEmail('');
-      toast.success(`${email} can now sign in at /super.`);
+      // The grant stands even when the invite email fails; say so, so
+      // the news gets passed on some other way.
+      if (d?.invite_email?.sent === false) {
+        toast.warning(`${email} can now sign in at /super, but the invite email didn't send. Let them know yourself.`, { duration: 10000 });
+      } else {
+        toast.success(`${email} can now sign in at /super. Invite email sent.`);
+      }
     },
     onError: (e) => toast.error(apiError(e)),
   });
@@ -122,9 +128,13 @@ export default function AdminManagementPage() {
 
   const addCollege = useMutation({
     mutationFn: (u) => platformApi.addCollegeAdmin(u.id, collegeId),
-    onSuccess: (_d, u) => {
+    onSuccess: (d, u) => {
       qc.invalidateQueries({ queryKey: ['college-admins'] });
-      toast.success(`${u.email} now administers that college.`);
+      if (d?.invite_email?.sent === false) {
+        toast.warning(`${u.email} now administers that college, but the email didn't send. Let them know yourself.`, { duration: 10000 });
+      } else {
+        toast.success(`${u.email} now administers that college.`);
+      }
     },
     onError: (e) => toast.error(apiError(e)),
   });

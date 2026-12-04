@@ -13,7 +13,8 @@ import { useMutation } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import Button from '@/components/primitives/Button';
 import { superAuthApi } from '@/lib/api/endpoints';
-import { apiError, tokenStore } from '@/lib/api/client';
+import { tokenStore } from '@/lib/api/client';
+import { describeOtpError, useCooldown } from '@/lib/otpErrors';
 import { ShieldIcon, ArrowLeftIcon, ArrowRightIcon, CheckIcon } from '@/components/icons/Icons';
 import './super-login.css';
 
@@ -22,24 +23,24 @@ export default function SuperLoginPage() {
   const [step, setStep] = useState('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
+  // { kind, title, message, needsNewCode } -- see lib/otpErrors.
   const [error, setError] = useState(null);
-  const [seconds, setSeconds] = useState(0);
+  // Resend cooldown: the server's own resend_after_seconds, or the
+  // Retry-After of a refusal, so the button can't be hammered into the
+  // rate limit the server enforces anyway.
+  const [seconds, startCooldown] = useCooldown();
   const codeRef = useRef(null);
-
-  // Resend cooldown, so the button cannot be hammered into the rate
-  // limit the server enforces anyway.
-  useEffect(() => {
-    if (seconds <= 0) return;
-    const t = setTimeout(() => setSeconds(s => s - 1), 1000);
-    return () => clearTimeout(t);
-  }, [seconds]);
 
   useEffect(() => { if (step === 'code') codeRef.current?.focus(); }, [step]);
 
   const request = useMutation({
     mutationFn: () => superAuthApi.requestCode(email.trim().toLowerCase()),
-    onSuccess: () => { setError(null); setStep('code'); setSeconds(45); },
-    onError: (e) => setError(apiError(e)),
+    onSuccess: (data) => { setError(null); setStep('code'); startCooldown(data?.resend_after_seconds ?? 30); },
+    onError: (e) => {
+      const problem = describeOtpError(e);
+      setError(problem);
+      if (problem.cooldown) startCooldown(problem.cooldown);
+    },
   });
 
   const verify = useMutation({
@@ -51,7 +52,13 @@ export default function SuperLoginPage() {
       setStep('done');
       setTimeout(() => { window.location.href = '/super/dashboard'; }, 700);
     },
-    onError: (e) => { setError(apiError(e)); setCode(''); },
+    onError: (e) => {
+      const problem = describeOtpError(e);
+      setError(problem);
+      setCode('');
+      if (problem.cooldown) startCooldown(problem.cooldown);
+      codeRef.current?.focus();
+    },
   });
 
   return (
@@ -93,11 +100,11 @@ export default function SuperLoginPage() {
               />
               <Button
                 variant="primary" fullWidth type="submit"
-                isDisabled={!email.includes('@')}
+                isDisabled={!email.includes('@') || seconds > 0}
                 isLoading={request.isPending}
                 style={{ marginTop: 'var(--space-lg)' }}
               >
-                Send code <ArrowRightIcon size={15} />
+                {seconds > 0 ? `Try again in ${seconds}s` : <>Send code <ArrowRightIcon size={15} /></>}
               </Button>
             </motion.form>
           )}
@@ -122,7 +129,7 @@ export default function SuperLoginPage() {
               />
               <Button
                 variant="primary" fullWidth type="submit"
-                isDisabled={code.length !== 6}
+                isDisabled={code.length !== 6 || !!error?.needsNewCode}
                 isLoading={verify.isPending}
                 style={{ marginTop: 'var(--space-lg)' }}
               >
@@ -140,7 +147,7 @@ export default function SuperLoginPage() {
                   disabled={seconds > 0 || request.isPending}
                   onClick={() => request.mutate()}
                 >
-                  {seconds > 0 ? `Resend in ${seconds}s` : 'Resend code'}
+                  {seconds > 0 ? `Resend in ${seconds}s` : error?.needsNewCode ? 'Send a new code' : 'Resend code'}
                 </button>
               </div>
             </motion.form>
@@ -158,7 +165,12 @@ export default function SuperLoginPage() {
           )}
         </AnimatePresence>
 
-        {error && <p role="alert" className="super-login__error">{error}</p>}
+        {error && (
+          <div role="alert" className={`super-login__error super-login__error--${error.kind}`}>
+            {error.title && <strong>{error.title}</strong>}
+            <span>{error.message}</span>
+          </div>
+        )}
 
         <button className="super-login__back" onClick={() => navigate('/')}>
           Back to Festify

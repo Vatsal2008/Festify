@@ -10,7 +10,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { authApi } from '@/lib/api/endpoints';
-import { apiError } from '@/lib/api/client';
+import { describeOtpError, useCooldown } from '@/lib/otpErrors';
 import { useToast } from '@/store/uiStore';
 import { GraduationCapIcon, SparklesIcon, ZapIcon } from '@/components/icons/Icons';
 import '@/pages/pages.css';
@@ -117,6 +117,30 @@ export default function LoginPage() {
   );
 }
 
+/** Why a code step failed, worded for what to do next (lib/otpErrors). */
+function OtpProblem({ problem }) {
+  if (!problem) return null;
+  const waiting = problem.kind === 'email_unavailable' || problem.kind === 'rate_limited';
+  return (
+    <div
+      role="alert"
+      style={{
+        marginBottom: 'var(--space-lg)',
+        padding: 'var(--space-md) var(--space-lg)',
+        borderRadius: 'var(--radius-md)',
+        border: `1px solid var(${waiting ? '--color-warning' : '--color-error'})`,
+        background: `var(${waiting ? '--color-warning-bg' : '--color-error-bg'})`,
+        color: `var(${waiting ? '--color-warning-text' : '--color-error-text'})`,
+        textAlign: 'left',
+        fontSize: 'var(--text-body-sm)',
+      }}
+    >
+      {problem.title && <strong style={{ display: 'block' }}>{problem.title}</strong>}
+      {problem.message}
+    </div>
+  );
+}
+
 // ── Onboarding ────────────────────────────────────────────────────
 export function OnboardingPage() {
   const [step, setStep] = useState(1);
@@ -124,9 +148,17 @@ export function OnboardingPage() {
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState(null);
+  const [cooldown, startCooldown] = useCooldown();
   const navigate = useNavigate();
   const toast = useToast();
   const { user, refreshUser } = useAuth();
+
+  const fail = (err) => {
+    const p = describeOtpError(err);
+    setProblem(p);
+    if (p.cooldown) startCooldown(p.cooldown);
+  };
 
   const handleScroll = (e) => {
     const el = e.target;
@@ -136,11 +168,14 @@ export function OnboardingPage() {
   const sendOtp = async () => {
     setBusy(true);
     try {
-      await authApi.requestCollegeOtp(email);
+      const res = await authApi.requestCollegeOtp(email);
       toast.success(`Code sent to ${email}. It expires in 10 minutes.`);
+      setProblem(null);
+      setOtp('');
+      startCooldown(res?.resend_after_seconds ?? 30);
       setStep(3);
     } catch (err) {
-      toast.error(apiError(err));
+      fail(err);
     } finally {
       setBusy(false);
     }
@@ -152,9 +187,11 @@ export function OnboardingPage() {
       await authApi.confirmCollegeOtp(otp);
       await refreshUser();
       toast.success('College email verified.');
+      setProblem(null);
       setStep(4);
     } catch (err) {
-      toast.error(apiError(err));
+      setOtp('');
+      fail(err);
     } finally {
       setBusy(false);
     }
@@ -210,10 +247,11 @@ export function OnboardingPage() {
             onClick={sendOtp}
             className="btn btn--primary btn--full"
             style={{ marginBottom: 'var(--space-md)' }}
-            disabled={busy || !email.includes('@')}
+            disabled={busy || !email.includes('@') || cooldown > 0}
           >
-            {busy ? 'Sending…' : 'Send verification code'}
+            {busy ? 'Sending…' : cooldown > 0 ? `Try again in ${cooldown}s` : 'Send verification code'}
           </button>
+          <OtpProblem problem={problem} />
           <button onClick={() => setStep(4)} className="btn btn--ghost btn--full">
             Skip for now
           </button>
@@ -239,10 +277,14 @@ export function OnboardingPage() {
             onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
             style={{ marginBottom: 'var(--space-lg)', fontFamily: 'var(--font-mono)', letterSpacing: '0.4em', textAlign: 'center' }}
           />
-          <button onClick={confirmOtp} className="btn btn--primary btn--full" style={{ marginBottom: 'var(--space-md)' }} disabled={busy || otp.length !== 6}>
+          <OtpProblem problem={problem} />
+          <button onClick={confirmOtp} className="btn btn--primary btn--full" style={{ marginBottom: 'var(--space-md)' }} disabled={busy || otp.length !== 6 || !!problem?.needsNewCode}>
             {busy ? 'Verifying…' : 'Verify'}
           </button>
-          <button onClick={() => setStep(2)} className="btn btn--ghost btn--full">Use a different email</button>
+          <button onClick={sendOtp} className="btn btn--secondary btn--full" style={{ marginBottom: 'var(--space-md)' }} disabled={busy || cooldown > 0}>
+            {cooldown > 0 ? `Resend code in ${cooldown}s` : problem?.needsNewCode ? 'Send a new code' : 'Resend code'}
+          </button>
+          <button onClick={() => { setProblem(null); setStep(2); }} className="btn btn--ghost btn--full">Use a different email</button>
         </div>
       </div>
     </div>
