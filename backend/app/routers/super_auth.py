@@ -17,7 +17,12 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
-from app.authz import require_super_admin
+from app.authz import (
+    bootstrap_super_admin_emails,
+    has_super_admin_session,
+    session_key,
+    super_admin,
+)
 from app.core import otp, ratelimit, redis_client
 from app.core.config import settings
 from app.core.email_client import EmailError, mask_email, send_email
@@ -38,16 +43,12 @@ REQUEST_WINDOW = 600    # 10 minutes
 MAX_REQUESTS = 10       # per email per window
 
 
-def _bootstrap_emails() -> set[str]:
-    return {e.strip().lower() for e in (settings.super_admin_emails or "").split(",") if e.strip()}
-
-
 def is_approved_email(supabase, email: str) -> bool:
     """Whether this address may hold a super admin session."""
     email = (email or "").strip().lower()
     if not email:
         return False
-    if email in _bootstrap_emails():
+    if email in bootstrap_super_admin_emails():
         return True
     rows = (
         supabase.table("super_admins")
@@ -185,14 +186,7 @@ def verify_code(request: Request, body: dict = Body(...)):
             detail="The server is missing JWT_SECRET, so it cannot issue a session. Set it in the backend environment.",
         )
 
-    token = jwt.encode(
-        {"sub": user["id"], "exp": datetime.now(timezone.utc) + timedelta(hours=SESSION_HOURS)},
-        settings.jwt_secret,
-        algorithm="HS256",
-    )
-    # Marks this session as having passed the emailed-code check, which
-    # is what the panel's gate looks for.
-    redis_client.set_with_ttl(f"sa_session:{user['id']}", secrets.token_urlsafe(32), SESSION_HOURS * 3600)
+    token = issue_session_token(user["id"], SESSION_HOURS * 3600)
 
     return {
         "access_token": token,
@@ -202,27 +196,37 @@ def verify_code(request: Request, body: dict = Body(...)):
     }
 
 
+def issue_session_token(user_id: str, marker_ttl: int, token_exp: datetime | None = None) -> str:
+    """A JWT bound to a fresh super-admin session marker.
+
+    The `sa` claim and the Redis marker carry the same random value;
+    authz.has_super_admin_session requires them to match. Writing the
+    marker replaces any previous one, so the account's earlier
+    super-admin session (another device, an older step-up) ends here.
+    `token_exp` lets the step-up flow keep the user's normal token
+    lifetime while the marker expires sooner on its own.
+    """
+    sid = secrets.token_urlsafe(24)
+    redis_client.set_with_ttl(session_key(user_id), sid, marker_ttl)
+    exp = token_exp or (datetime.now(timezone.utc) + timedelta(seconds=marker_ttl))
+    return jwt.encode({"sub": user_id, "exp": exp, "sa": sid}, settings.jwt_secret, algorithm="HS256")
+
+
 # ── managing who is approved ──────────────────────────────────────
+#
+# The one API for this. /super-admins in platform.py, keyed by user id,
+# is a deprecated alias that calls the helpers below, so both paths share
+# the same safeguards: you cannot remove yourself, the platform cannot be
+# left with no admin, and a removed admin's live session ends at once.
 
-@router.get("/admins")
-def list_admins(current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
-    supabase = get_supabase()
-    rows = supabase.table("super_admins").select("*").order("created_at").execute().data
-    return {
-        "admins": rows,
-        "bootstrap_emails": sorted(_bootstrap_emails()),
-    }
+def list_admin_rows(supabase) -> list[dict]:
+    return supabase.table("super_admins").select("*").order("created_at").execute().data or []
 
 
-@router.post("/admins")
-def add_admin(body: dict = Body(...), current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
-    email = (body.get("email") or "").strip().lower()
+def add_admin_by_email(supabase, email: str, granted_by: str) -> dict:
+    email = (email or "").strip().lower()
     if "@" not in email:
         raise HTTPException(status_code=422, detail="Enter a valid email address.")
-
-    supabase = get_supabase()
     if supabase.table("super_admins").select("id").ilike("email", email).execute().data:
         raise HTTPException(status_code=409, detail="That address is already an admin.")
 
@@ -234,11 +238,12 @@ def add_admin(body: dict = Body(...), current_user: dict = Depends(get_current_u
         .insert({
             "email": email,
             "user_id": existing_user.data[0]["id"] if existing_user.data else None,
-            "granted_by": current_user["id"],
+            "granted_by": granted_by,
             "is_active": True,
         })
         .execute()
     )
+    _audit(supabase, granted_by, "super_admin.granted", inserted.data[0]["id"], {"email": mask_email(email)})
 
     # Tell them. The grant stands even if the email does not go out --
     # the inviter sees `invite_email` and can pass the news on by hand.
@@ -259,35 +264,67 @@ def add_admin(body: dict = Body(...), current_user: dict = Depends(get_current_u
     return {**inserted.data[0], "invite_email": invite}
 
 
-@router.delete("/admins/{admin_id}")
-def remove_admin(admin_id: str, current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
-    supabase = get_supabase()
-
-    row = supabase.table("super_admins").select("*").eq("id", admin_id).execute()
-    if not row.data:
-        raise HTTPException(status_code=404, detail="No such admin")
-
-    target = row.data[0]
-    if (target.get("email") or "").lower() == (current_user.get("email") or "").lower():
+def remove_admin_row(supabase, target: dict, current_user: dict) -> None:
+    me_email = (current_user.get("email") or "").lower()
+    if (target.get("email") or "").lower() == me_email or (
+        target.get("user_id") and target.get("user_id") == current_user.get("id")
+    ):
         # Removing your own access mid-session could leave the platform
         # with no reachable admin at all.
         raise HTTPException(status_code=409, detail="You cannot remove your own admin access.")
 
-    remaining = supabase.table("super_admins").select("id").eq("is_active", True).execute()
-    if len(remaining.data) <= 1 and not _bootstrap_emails():
+    active = [r for r in list_admin_rows(supabase) if r.get("is_active", True)]
+    others = [r for r in active if r.get("id") != target.get("id")]
+    if not others and not bootstrap_super_admin_emails():
         raise HTTPException(
             status_code=409,
             detail="This is the last super admin. Add another before removing this one.",
         )
 
-    supabase.table("super_admins").delete().eq("id", admin_id).execute()
+    supabase.table("super_admins").delete().eq("id", target["id"]).execute()
     if target.get("user_id"):
-        redis_client.delete(f"sa_session:{target['user_id']}")
+        redis_client.delete(session_key(target["user_id"]))
+    _audit(supabase, current_user["id"], "super_admin.removed", target["id"],
+           {"email": mask_email(target.get("email"))})
+
+
+def _audit(supabase, actor_id, action, target_id, metadata):
+    try:
+        supabase.table("audit_log").insert({
+            "actor_id": actor_id, "action_type": action, "target_type": "super_admin",
+            "target_id": target_id, "metadata": metadata,
+        }).execute()
+    except Exception:
+        logger.exception("audit write failed: %s", action)
+
+
+@router.get("/admins")
+def list_admins(current_user: dict = Depends(super_admin)):
+    return {
+        "admins": list_admin_rows(get_supabase()),
+        "bootstrap_emails": sorted(bootstrap_super_admin_emails()),
+    }
+
+
+@router.post("/admins")
+def add_admin(body: dict = Body(...), current_user: dict = Depends(super_admin)):
+    return add_admin_by_email(get_supabase(), body.get("email"), current_user["id"])
+
+
+@router.delete("/admins/{admin_id}")
+def remove_admin(admin_id: str, current_user: dict = Depends(super_admin)):
+    supabase = get_supabase()
+    row = supabase.table("super_admins").select("*").eq("id", admin_id).execute()
+    if not row.data:
+        raise HTTPException(status_code=404, detail="No such admin")
+    remove_admin_row(supabase, row.data[0], current_user)
     return {"removed": admin_id}
 
 
 @router.post("/logout")
 def logout(current_user: dict = Depends(get_current_user)):
-    redis_client.delete(f"sa_session:{current_user['id']}")
+    # Only end the marker this token holds; a stale token must not be able
+    # to sign out the session that replaced it.
+    if has_super_admin_session(current_user):
+        redis_client.delete(session_key(current_user["id"]))
     return {"logged_out": True}

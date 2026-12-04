@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 
-from app.authz import is_super_admin, require_org_manager, require_super_admin
+from app.authz import require_capability, super_admin
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 
@@ -111,9 +111,7 @@ def _require_manager_for_event(supabase, event_id: str, user: dict) -> dict:
     # owning organiser, which left the platform-wide event surface able
     # to change an event's timing but not the banner sitting above it --
     # and the banner is the half people actually see.
-    if is_super_admin(user):
-        return result.data[0]
-    require_org_manager(user["id"], result.data[0]["org_group_id"])
+    require_capability(user, result.data[0]["org_group_id"], "events.edit", allow_super_admin=True)
     return result.data[0]
 
 
@@ -431,14 +429,13 @@ def _paths_absent(supabase, paths: list[str]) -> list[str]:
 @maintenance_router.get("/sweep/preview")
 def preview_sweep(
     older_than_days: int = Query(30, ge=0, le=3650),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(super_admin),
 ):
     """What a sweep would reclaim, without touching anything.
 
     Deleting files is not something to trigger blind, so the count and
     the size are shown first and the destructive call is separate.
     """
-    require_super_admin(current_user)
     supabase = get_supabase()
     rows = _sweep_candidates(supabase, older_than_days)
     return {
@@ -452,7 +449,7 @@ def preview_sweep(
 @maintenance_router.post("/sweep")
 def sweep_media(
     older_than_days: int = Query(30, ge=0, le=3650),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(super_admin),
 ):
     """Delete the stored objects behind soft-deleted media, then the rows.
 
@@ -460,7 +457,6 @@ def sweep_media(
     so the next sweep tries again; dropping the row first would lose the
     only pointer to the file and make the leak permanent and untraceable.
     """
-    require_super_admin(current_user)
     supabase = get_supabase()
 
     rows = _sweep_candidates(supabase, older_than_days)

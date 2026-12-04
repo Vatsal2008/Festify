@@ -16,7 +16,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-os.environ.setdefault("JWT_SECRET", "test-secret-not-for-production")
+os.environ.setdefault("JWT_SECRET", "test-secret-not-for-production-0123456789")
 
 # Import every router now, so the fixtures below can patch the names each
 # module imported for itself.
@@ -227,6 +227,8 @@ def _parse_clause(clause):
         subs = [_parse_clause(c) for c in _split_top(clause[4:-1])]
         return lambda r: all(s(r) for s in subs)
     col, op, val = clause.split(".", 2)
+    if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+        val = val[1:-1]
     if op == "ilike":
         pat = val.lower().replace("%", "*").replace("*", "*")
         return lambda r: fnmatch.fnmatch(str(r.get(col) or "").lower(), pat)

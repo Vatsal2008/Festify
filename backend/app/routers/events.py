@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.authz import require_org_manager
+from app.authz import is_college_admin, is_super_admin, org_roles, require_capability
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user, get_current_user_optional
 from app.routers.media import BUCKET as MEDIA_BUCKET
@@ -125,7 +125,7 @@ def _enrich_events(supabase, events: list[dict], viewer: dict | None) -> list[di
 
 @router.post("")
 def create_event(body: EventCreate, current_user: dict = Depends(get_current_user)):
-    require_org_manager(current_user["id"], body.org_group_id)
+    require_capability(current_user, body.org_group_id, "events.edit")
 
     supabase = get_supabase()
 
@@ -209,11 +209,29 @@ def list_events(
     return events
 
 
+UNPUBLISHED_STATUSES = {"draft", "pending"}
+
+
+def _may_preview(viewer: dict | None, event: dict) -> bool:
+    """Who may see an event before it is published."""
+    if not viewer:
+        return False
+    if org_roles(viewer["id"], event.get("org_group_id")):
+        return True
+    if event.get("college_id") and is_college_admin(viewer["id"], event["college_id"]):
+        return True
+    return is_super_admin(viewer)
+
+
 @router.get("/{event_id}")
 def get_event(event_id: str, viewer: dict | None = Depends(get_current_user_optional)):
     supabase = get_supabase()
     result = supabase.table("events").select("*").eq("id", event_id).execute()
     if not result.data:
+        raise HTTPException(status_code=404, detail="Event not found")
+    # Drafts were readable by anyone holding the id. 404 rather than 403,
+    # so an unpublished event's existence is not confirmed either.
+    if result.data[0].get("status") in UNPUBLISHED_STATUSES and not _may_preview(viewer, result.data[0]):
         raise HTTPException(status_code=404, detail="Event not found")
     return _enrich_events(supabase, result.data, viewer)[0]
 
@@ -227,7 +245,7 @@ def create_ticket_tier(
     if not event_result.data:
         raise HTTPException(status_code=404, detail="Event not found")
 
-    require_org_manager(current_user["id"], event_result.data[0]["org_group_id"])
+    require_capability(current_user, event_result.data[0]["org_group_id"], "events.edit")
 
     inserted = (
         supabase.table("ticket_tiers")

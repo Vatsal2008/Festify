@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.authz import require_college_admin, require_org_manager, require_super_admin
+from app.authz import require_capability, require_college_admin, require_super_admin
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import TeamSizeOverrideCreate, TeamSizeOverrideReview
@@ -26,7 +26,7 @@ def request_team_size_override(
         .execute()
     )
     event = event_result.data[0]
-    require_org_manager(current_user["id"], event["org_group_id"])
+    require_capability(current_user, event["org_group_id"], "events.edit")
 
     routed_to = "college_admin" if event["college_id"] else "super_admin"
 

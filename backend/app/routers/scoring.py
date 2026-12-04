@@ -2,9 +2,8 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.authz import require_super_admin
+from app.authz import super_admin
 from app.core.supabase_client import get_supabase
-from app.deps import get_current_user
 from app.schemas import ScoringConfigSet
 
 router = APIRouter(tags=["scoring"])
@@ -20,8 +19,7 @@ def get_scoring_config(key: str):
 
 
 @router.put("/scoring-config")
-def set_scoring_config(body: ScoringConfigSet, current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
+def set_scoring_config(body: ScoringConfigSet, current_user: dict = Depends(super_admin)):
     supabase = get_supabase()
     result = (
         supabase.table("scoring_config")

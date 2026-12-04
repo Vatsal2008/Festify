@@ -23,7 +23,7 @@ import logging
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from app.authz import is_super_admin, require_org_manager
+from app.authz import require_capability
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.routers.events import _enrich_events
@@ -52,8 +52,7 @@ def _event_for_manager(supabase, event_id: str, user: dict) -> dict:
     if not rows:
         raise HTTPException(status_code=404, detail="Event not found")
     event = rows[0]
-    if not is_super_admin(user):
-        require_org_manager(user["id"], event["org_group_id"])
+    require_capability(user, event["org_group_id"], "events.edit", allow_super_admin=True)
     return event
 
 

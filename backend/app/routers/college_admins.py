@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.authz import require_super_admin
+from app.authz import super_admin
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import CollegeAdminCreate, CollegeAdminFlagCreate
@@ -10,8 +10,7 @@ router = APIRouter(prefix="/college-admins", tags=["college-admins"])
 
 
 @router.post("")
-def add_college_admin(body: CollegeAdminCreate, current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
+def add_college_admin(body: CollegeAdminCreate, current_user: dict = Depends(super_admin)):
     supabase = get_supabase()
     inserted = (
         supabase.table("college_admins")
@@ -46,8 +45,7 @@ def add_college_admin(body: CollegeAdminCreate, current_user: dict = Depends(get
 
 
 @router.get("")
-def list_college_admins(college_id: str, current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
+def list_college_admins(college_id: str, current_user: dict = Depends(super_admin)):
     supabase = get_supabase()
     result = supabase.table("college_admins").select("*").eq("college_id", college_id).execute()
     return result.data
@@ -83,9 +81,8 @@ def escalate_to_super_admin(
 
 @router.post("/{college_admin_id}/flags")
 def flag_college_admin(
-    college_admin_id: str, body: CollegeAdminFlagCreate, current_user: dict = Depends(get_current_user)
+    college_admin_id: str, body: CollegeAdminFlagCreate, current_user: dict = Depends(super_admin)
 ):
-    require_super_admin(current_user)
     supabase = get_supabase()
 
     target = supabase.table("college_admins").select("id").eq("id", college_admin_id).execute()

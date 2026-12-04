@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 
-from app.authz import require_college_admin, require_super_admin
+from app.authz import STORAGE_ROLE, require_college_admin, require_super_admin, super_admin
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import OrgBanCreate, OrgFlagCreate, OrganizerApplicationCreate
@@ -108,7 +108,7 @@ def _with_applicants(supabase, rows: list) -> list:
 
 
 @router.get("/organizer-applications/all")
-def all_applications(current_user: dict = Depends(get_current_user)):
+def all_applications(current_user: dict = Depends(super_admin)):
     """Every application, for the super admin surface.
 
     Applications submitted without a college are routed to super_admin
@@ -116,7 +116,6 @@ def all_applications(current_user: dict = Depends(get_current_user)):
     never return them -- without this they are invisible to everyone
     including the person who has to decide them.
     """
-    require_super_admin(current_user)
     supabase = get_supabase()
     rows = (
         supabase.table("organizer_applications")
@@ -231,7 +230,7 @@ def _provision_org(supabase, application: dict, approver_id: str) -> dict | None
         supabase.table("org_member_roles")
         .select("org_group_id")
         .eq("user_id", applicant_id)
-        .eq("role", "leader")
+        .in_("role", ["leader", "owner"])
         .execute()
     )
     if existing.data:
@@ -266,7 +265,7 @@ def _provision_org(supabase, application: dict, approver_id: str) -> dict | None
     supabase.table("org_member_roles").insert({
         "org_group_id": org["id"],
         "user_id": applicant_id,
-        "role": "leader",
+        "role": STORAGE_ROLE["owner"],
         "granted_by": approver_id,
     }).execute()
 
@@ -292,8 +291,7 @@ def flag_org_group(org_group_id: str, body: OrgFlagCreate, current_user: dict = 
 
 
 @router.post("/org-groups/{org_group_id}/bans")
-def ban_org_group(org_group_id: str, body: OrgBanCreate, current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
+def ban_org_group(org_group_id: str, body: OrgBanCreate, current_user: dict = Depends(super_admin)):
 
     if body.stage not in BAN_ESCALATION_ORDER:
         raise HTTPException(status_code=422, detail=f"stage must be one of {BAN_ESCALATION_ORDER}")

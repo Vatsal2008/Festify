@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.authz import require_org_manager
+from app.authz import require_capability
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import CoHostCreate
@@ -15,7 +15,7 @@ def add_co_host(event_id: str, body: CoHostCreate, current_user: dict = Depends(
     if not event_result.data:
         raise HTTPException(status_code=404, detail="Event not found")
 
-    require_org_manager(current_user["id"], event_result.data[0]["org_group_id"])
+    require_capability(current_user, event_result.data[0]["org_group_id"], "events.edit")
 
     if body.org_group_id == event_result.data[0]["org_group_id"]:
         raise HTTPException(status_code=422, detail="An org cannot co-host its own event")

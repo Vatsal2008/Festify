@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.authz import require_org_scanner
+from app.authz import require_capability
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import TicketAssignCreate, TicketAssignmentRespond, TicketScanRequest
@@ -133,7 +133,7 @@ def get_ticket(ticket_id: str, current_user: dict = Depends(get_current_user)):
         org_group_id = event.data[0]["org_group_id"] if event.data else None
         if not org_group_id:
             raise HTTPException(status_code=403, detail="Not your ticket")
-        require_org_scanner(current_user["id"], org_group_id)
+        require_capability(current_user, org_group_id, "attendees.view", "scanner.use", "checkin.assist")
 
     return ticket
 
@@ -182,7 +182,7 @@ def scan_ticket(body: TicketScanRequest, current_user: dict = Depends(get_curren
     event = event_result.data[0]
     org_group_id = event["org_group_id"]
 
-    require_org_scanner(current_user["id"], org_group_id)
+    require_capability(current_user, org_group_id, "scanner.use")
 
     # Refuse scans before the organizer opens the gate. Without this the
     # gate switch is decorative: a scanner left running would admit

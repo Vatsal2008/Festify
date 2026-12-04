@@ -10,6 +10,32 @@ bearer_scheme = HTTPBearer()
 optional_bearer_scheme = HTTPBearer(auto_error=False)
 
 
+def _attach_session(user: dict, payload: dict) -> dict:
+    """Carry the token's super-admin session claim on the user dict.
+
+    authz.has_super_admin_session compares it against Redis. Prefixed so
+    it is never mistaken for a column; strip it before returning a user
+    to a client (auth._with_profile does).
+    """
+    user["_sa"] = payload.get("sa")
+    return user
+
+
+def public_user(user: dict) -> dict:
+    return {k: v for k, v in user.items() if not k.startswith("_")}
+
+
+def decode_token(token: str) -> dict:
+    return jwt.decode(token, settings.jwt_secret, algorithms=[JWT_ALGORITHM])
+
+
+def get_token_claims(credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)) -> dict:
+    try:
+        return decode_token(credentials.credentials)
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+
 def get_current_user_optional(
     credentials: HTTPAuthorizationCredentials | None = Depends(optional_bearer_scheme),
 ) -> dict | None:
@@ -24,7 +50,7 @@ def get_current_user_optional(
     if credentials is None:
         return None
     try:
-        payload = jwt.decode(credentials.credentials, settings.jwt_secret, algorithms=[JWT_ALGORITHM])
+        payload = decode_token(credentials.credentials)
     except JWTError:
         return None
 
@@ -33,12 +59,12 @@ def get_current_user_optional(
         return None
 
     result = get_supabase().table("users").select("*").eq("id", user_id).execute()
-    return result.data[0] if result.data else None
+    return _attach_session(result.data[0], payload) if result.data else None
 
 
 def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)) -> dict:
     try:
-        payload = jwt.decode(credentials.credentials, settings.jwt_secret, algorithms=[JWT_ALGORITHM])
+        payload = decode_token(credentials.credentials)
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
@@ -51,4 +77,4 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer_
     if not result.data:
         raise HTTPException(status_code=401, detail="User not found")
 
-    return result.data[0]
+    return _attach_session(result.data[0], payload)

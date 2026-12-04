@@ -4,18 +4,25 @@ routers because these are cross-cutting reads rather than operations on
 one entity.
 """
 import logging
-import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
-from app.authz import is_super_admin, require_super_admin
-from app.core import otp, ratelimit, redis_client
-from app.core.config import settings
+from app.authz import (
+    ROLES,
+    bootstrap_super_admin_emails,
+    capabilities_for,
+    has_super_admin_session,
+    is_approved_super_admin,
+    is_super_admin,
+    normalize_role,
+    super_admin,
+)
+from app.core import otp, ratelimit
 from app.core.email_client import EmailError, mask_email, send_email
 from app.core.email_client import http_error as email_http_error
 from app.core.supabase_client import get_supabase
-from app.deps import get_current_user
+from app.deps import get_current_user, get_token_claims
 from app.routers.events import _enrich_events
 from app.schemas import SuperAdminCreate, SuperAdminOtpVerify
 
@@ -76,7 +83,7 @@ def list_org_groups(limit: int = Query(100, le=500)):
 
 
 @router.get("/support-tickets")
-def list_all_support_tickets(current_user: dict = Depends(get_current_user)):
+def list_all_support_tickets(current_user: dict = Depends(super_admin)):
     """Everything waiting on a support decision, from both sources.
 
     This read only support_tickets, while theft reports are written to
@@ -89,7 +96,6 @@ def list_all_support_tickets(current_user: dict = Depends(get_current_user)):
     rather than returned as two lists, because the admin's question is
     "what needs attention", not "which table is it in".
     """
-    require_super_admin(current_user)
     supabase = get_supabase()
 
     tickets = (
@@ -222,7 +228,7 @@ def list_all_events(
     q: str | None = None,
     status: str | None = None,
     limit: int = Query(100, le=300),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(super_admin),
 ):
     """Every event on the platform, whatever its state.
 
@@ -231,7 +237,6 @@ def list_all_events(
     super admin most needs to reach are precisely the drafts, the
     private ones and the cancelled ones that discovery hides.
     """
-    require_super_admin(current_user)
     supabase = get_supabase()
 
     query = supabase.table("events").select("*")
@@ -263,7 +268,7 @@ def list_all_events(
 def update_any_event(
     event_id: str,
     body: dict = Body(...),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(super_admin),
 ):
     """Edit any event's timing, status, visibility or headline details.
 
@@ -272,7 +277,6 @@ def update_any_event(
     and move an event to a different owner, which is not what this
     screen is for.
     """
-    require_super_admin(current_user)
     supabase = get_supabase()
 
     existing = supabase.table("events").select("*").eq("id", event_id).execute().data
@@ -359,7 +363,7 @@ def update_any_event(
 @router.get("/platform-stats")
 def platform_stats(
     days: int = Query(14, ge=7, le=60),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(super_admin),
 ):
     """Headline counts for the super admin dashboard, each with a daily
     series behind it.
@@ -376,7 +380,6 @@ def platform_stats(
     the database for one count per day would be `days` round trips per
     metric for data that is a few hundred rows wide.
     """
-    require_super_admin(current_user)
     supabase = get_supabase()
 
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
@@ -511,7 +514,7 @@ def platform_stats(
 @router.get("/audit-log")
 def list_audit_log(
     limit: int = Query(100, le=500),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(super_admin),
 ):
     """Recent administrative actions, with the actor and target named.
 
@@ -522,7 +525,6 @@ def list_audit_log(
     have rendered blank. Both names are supplied: the real column and
     the one the client already asks for.
     """
-    require_super_admin(current_user)
     supabase = get_supabase()
     rows = (
         supabase.table("audit_log")
@@ -566,8 +568,7 @@ def list_audit_log(
 
 
 @router.get("/scoring-config")
-def list_scoring_config(current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
+def list_scoring_config(current_user: dict = Depends(super_admin)):
     supabase = get_supabase()
     return supabase.table("scoring_config").select("*").order("key").execute().data
 
@@ -575,10 +576,9 @@ def list_scoring_config(current_user: dict = Depends(get_current_user)):
 # ── user lookup + admin management ────────────────────────────────
 
 @router.get("/users/search")
-def search_users(q: str = Query(..., min_length=2), current_user: dict = Depends(get_current_user)):
+def search_users(q: str = Query(..., min_length=2), current_user: dict = Depends(super_admin)):
     """Find a user by email or name so an admin can be granted a role.
     Super-admin only: this exposes other people's email addresses."""
-    require_super_admin(current_user)
     supabase = get_supabase()
     result = (
         supabase.table("users")
@@ -590,63 +590,57 @@ def search_users(q: str = Query(..., min_length=2), current_user: dict = Depends
     return result.data
 
 
-@router.get("/super-admins")
-def list_super_admins(current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
-    supabase = get_supabase()
-    rows = supabase.table("super_admins").select("*").order("created_at").execute().data
+# Deprecated aliases. These keyed super admins by user id, duplicated
+# the email-keyed API in super_auth.py, and had weaker safeguards (no
+# last-admin check, no session revocation, unable to remove a grant made
+# by email). They now call the same helpers, so both paths behave the
+# same. Remove once nothing calls /super-admins.
 
-    user_ids = [r["user_id"] for r in rows]
+@router.get("/super-admins", deprecated=True)
+def list_super_admins(current_user: dict = Depends(super_admin)):
+    from app.routers.super_auth import list_admin_rows
+
+    supabase = get_supabase()
+    rows = list_admin_rows(supabase)
+    user_ids = [r["user_id"] for r in rows if r.get("user_id")]
     users_by_id = {}
     if user_ids:
         users = supabase.table("users").select("id, email, full_name").in_("id", user_ids).execute()
         users_by_id = {u["id"]: u for u in users.data}
-
-    granted = [{**r, "user": users_by_id.get(r["user_id"])} for r in rows]
-
-    # Surface the env-var bootstrap admins too, so the list reflects who
-    # actually has access rather than only the DB-granted subset.
-    bootstrap = [e.strip() for e in settings.super_admin_emails.split(",") if e.strip()]
-    return {"granted": granted, "bootstrap_emails": bootstrap}
+    granted = [{**r, "user": users_by_id.get(r.get("user_id"))} for r in rows]
+    return {"granted": granted, "bootstrap_emails": sorted(bootstrap_super_admin_emails())}
 
 
-@router.post("/super-admins")
-def add_super_admin(body: SuperAdminCreate, current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
+@router.post("/super-admins", deprecated=True)
+def add_super_admin(body: SuperAdminCreate, current_user: dict = Depends(super_admin)):
+    from app.routers.super_auth import add_admin_by_email
+
     supabase = get_supabase()
-
     target = supabase.table("users").select("id, email").eq("id", body.user_id).execute()
     if not target.data:
         raise HTTPException(status_code=404, detail="User not found")
-
-    existing = supabase.table("super_admins").select("id").eq("user_id", body.user_id).execute()
-    if existing.data:
-        raise HTTPException(status_code=409, detail="That user is already a super admin")
-
-    inserted = (
-        supabase.table("super_admins")
-        .insert({"user_id": body.user_id, "granted_by": current_user["id"]})
-        .execute()
-    )
-    return {**inserted.data[0], "user": target.data[0]}
+    return {**add_admin_by_email(supabase, target.data[0]["email"], current_user["id"]), "user": target.data[0]}
 
 
-@router.delete("/super-admins/{user_id}")
-def remove_super_admin(user_id: str, current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
-    if user_id == current_user["id"]:
-        # Losing your own access mid-session is never the intent, and
-        # could leave the platform with no reachable admin.
-        raise HTTPException(status_code=409, detail="You cannot remove your own super admin access")
+@router.delete("/super-admins/{user_id}", deprecated=True)
+def remove_super_admin(user_id: str, current_user: dict = Depends(super_admin)):
+    from app.routers.super_auth import remove_admin_row
 
     supabase = get_supabase()
-    supabase.table("super_admins").delete().eq("user_id", user_id).execute()
+    rows = supabase.table("super_admins").select("*").eq("user_id", user_id).execute().data
+    if not rows:
+        user = supabase.table("users").select("email").eq("id", user_id).execute().data
+        if user and user[0].get("email"):
+            rows = supabase.table("super_admins").select("*").ilike("email", user[0]["email"]).execute().data
+    if not rows:
+        raise HTTPException(status_code=404, detail="That user is not a super admin")
+    for row in rows:
+        remove_admin_row(supabase, row, current_user)
     return {"removed": user_id}
 
 
 @router.get("/college-admins/all")
-def list_all_college_admins(current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
+def list_all_college_admins(current_user: dict = Depends(super_admin)):
     supabase = get_supabase()
     rows = supabase.table("college_admins").select("*").order("created_at").execute().data
 
@@ -682,7 +676,10 @@ SUPER_ADMIN_OTP_TTL = 600
 
 @router.post("/auth/super-admin/request-code")
 def request_super_admin_code(current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
+    # Approval only: this is the step that grants the session, so it
+    # cannot itself require one.
+    if not is_approved_super_admin(current_user):
+        raise HTTPException(status_code=403, detail="Super admin access required")
 
     email = current_user.get("email")
     if not email:
@@ -697,8 +694,7 @@ def request_super_admin_code(current_user: dict = Depends(get_current_user)):
 
     # Send first, store second. Storing before sending leaves a valid code
     # sitting in Redis after a failed send -- accepted by the verify
-    # endpoint but never delivered to anyone, which looks to the admin
-    # like the code simply "doesn't work".
+    # endpoint but never delivered to anyone.
     try:
         send_email(
             to=email,
@@ -723,9 +719,17 @@ def request_super_admin_code(current_user: dict = Depends(get_current_user)):
     }
 
 
+STEP_UP_SECONDS = 3600
+
+
 @router.post("/auth/super-admin/verify-code")
-def verify_super_admin_code(body: SuperAdminOtpVerify, current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
+def verify_super_admin_code(
+    body: SuperAdminOtpVerify,
+    current_user: dict = Depends(get_current_user),
+    claims: dict = Depends(get_token_claims),
+):
+    if not is_approved_super_admin(current_user):
+        raise HTTPException(status_code=403, detail="Super admin access required")
 
     # Constant-time comparison and a five-guess limit, both of which this
     # endpoint lacked: it compared with != and allowed unlimited tries.
@@ -733,28 +737,35 @@ def verify_super_admin_code(body: SuperAdminOtpVerify, current_user: dict = Depe
     if not result.ok:
         otp.raise_for(result)
 
-    # Short-lived grant: the panel re-verifies rather than trusting a
-    # long-lived flag, so a stolen session is not permanently elevated.
-    ticket = secrets.token_urlsafe(32)
-    redis_client.set_with_ttl(f"sa_session:{current_user['id']}", ticket, 60 * 60)
-    return {"verified": True, "expires_in_seconds": 3600}
+    # A new token bound to a one-hour marker. The token keeps the
+    # caller's own expiry; the elevation lapses with the marker, so a
+    # stolen session is not permanently elevated. The client must swap
+    # its stored token for this one.
+    from app.routers.super_auth import issue_session_token
+
+    exp = datetime.fromtimestamp(claims["exp"], tz=timezone.utc) if claims.get("exp") else None
+    token = issue_session_token(current_user["id"], STEP_UP_SECONDS, token_exp=exp)
+    return {"verified": True, "access_token": token, "expires_in_seconds": STEP_UP_SECONDS}
 
 
 @router.get("/auth/super-admin/status")
 def super_admin_status(current_user: dict = Depends(get_current_user)):
-    """Whether this session has passed the emailed-code check."""
-    if not is_super_admin(current_user):
+    """Whether this account is approved, and whether *this token* has
+    passed the emailed-code check."""
+    if not is_approved_super_admin(current_user):
         return {"is_super_admin": False, "verified": False}
-    return {
-        "is_super_admin": True,
-        "verified": bool(redis_client.get(f"sa_session:{current_user['id']}")),
-    }
+    return {"is_super_admin": True, "verified": has_super_admin_session(current_user)}
 
 
 @router.get("/auth/my-roles")
 def my_roles(current_user: dict = Depends(get_current_user)):
-    """What admin surfaces the signed-in user may see. The client uses
-    this to decide which nav entries to render."""
+    """What the signed-in user may do, per surface.
+
+    `orgs` lists each organization with the capabilities the user holds
+    there. The client renders only what these allow; the API checks the
+    same capabilities on every request, so hidden UI is never the only
+    gate.
+    """
     supabase = get_supabase()
     college_rows = (
         supabase.table("college_admins")
@@ -765,5 +776,42 @@ def my_roles(current_user: dict = Depends(get_current_user)):
     )
     return {
         "is_super_admin": is_super_admin(current_user),
+        "super_admin_approved": is_approved_super_admin(current_user),
         "college_admin_of": [r["college_id"] for r in college_rows.data],
+        "orgs": org_memberships(supabase, current_user["id"]),
     }
+
+
+def org_memberships(supabase, user_id: str) -> list[dict]:
+    """Every org this user belongs to, with normalized roles and capabilities."""
+    rows = (
+        supabase.table("org_member_roles")
+        .select("org_group_id, role")
+        .eq("user_id", user_id)
+        .execute()
+        .data
+    ) or []
+    roles_by_org: dict[str, set[str]] = {}
+    for r in rows:
+        role = normalize_role(r.get("role"))
+        if role:
+            roles_by_org.setdefault(r["org_group_id"], set()).add(role)
+    if not roles_by_org:
+        return []
+    names = {
+        o["id"]: o.get("name")
+        for o in supabase.table("org_groups").select("id, name").in_("id", list(roles_by_org)).execute().data or []
+    }
+    rank = {role: i for i, role in enumerate(ROLES)}
+    out = []
+    for org_id, roles in roles_by_org.items():
+        top = min(roles, key=lambda r: rank[r])
+        out.append({
+            "org_id": org_id,
+            "org_name": names.get(org_id),
+            "role": top,
+            "roles": sorted(roles, key=lambda r: rank[r]),
+            "capabilities": sorted(capabilities_for(roles)),
+        })
+    out.sort(key=lambda m: (m["org_name"] or "").lower())
+    return out

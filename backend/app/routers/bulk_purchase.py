@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 
-from app.authz import require_org_manager
+from app.authz import require_capability
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import BulkPurchaseRequestCreate, BulkPurchaseReviewRequest
@@ -57,7 +57,7 @@ def list_bulk_requests_for_event(event_id: str, current_user: dict = Depends(get
     event_result = supabase.table("events").select("org_group_id").eq("id", event_id).execute()
     if not event_result.data:
         raise HTTPException(status_code=404, detail="Event not found")
-    require_org_manager(current_user["id"], event_result.data[0]["org_group_id"])
+    require_capability(current_user, event_result.data[0]["org_group_id"], "sales.view")
 
     result = (
         supabase.table("bulk_purchase_requests")
@@ -82,7 +82,7 @@ def review_bulk_request(
     event_result = (
         supabase.table("events").select("org_group_id").eq("id", bulk_request["event_id"]).execute()
     )
-    require_org_manager(current_user["id"], event_result.data[0]["org_group_id"])
+    require_capability(current_user, event_result.data[0]["org_group_id"], "events.edit")
 
     if bulk_request["status"] != "pending":
         raise HTTPException(status_code=409, detail="Request already decided")
