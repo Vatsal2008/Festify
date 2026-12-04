@@ -1,15 +1,16 @@
-// pages/organizer/OrgPages.jsx — All organizer pages with SVG vector icons & interactive analytics
+// pages/organizer/OrgPages.jsx — event builder, bulk requests and team chat.
+// The workspace pages (overview, events, attendees, sales, team, gate,
+// payouts) are in WorkspacePages.jsx.
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { DashboardShell } from '@/components/layout';
-import { EventStateChip } from '@/components/domain';
 import Button from '@/components/primitives/Button';
 import Badge from '@/components/primitives/Badge';
 import { Avatar } from '@/components/primitives/Primitives';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { useToast } from '@/store/uiStore';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { orgsApi, bulkApi, eventsApi } from '@/lib/api/endpoints';
+import { bulkApi, eventsApi } from '@/lib/api/endpoints';
 import { apiError } from '@/lib/api/client';
 import { queryKeys } from '@/constants/queryKeys';
 import QueryBoundary from '@/components/primitives/QueryBoundary';
@@ -19,91 +20,6 @@ import {
 } from '@/components/icons/Icons';
 import { format } from 'date-fns';
 import '@/pages/pages.css';
-
-// ── Dashboard Overview ────────────────────────────────────────────
-export function OrgDashboardPage() {
-  const { orgId } = useParams();
-  const navigate = useNavigate();
-  const eventsQuery = useQuery({
-    queryKey: queryKeys.org.events(orgId, {}),
-    queryFn: () => orgsApi.events(orgId),
-    enabled: !!orgId,
-  });
-  const scoreQuery = useQuery({
-    queryKey: queryKeys.org.score(orgId),
-    queryFn: () => orgsApi.score(orgId),
-    enabled: !!orgId,
-  });
-
-  const orgEvents = eventsQuery.data ?? [];
-  const totalTickets = orgEvents.reduce((a, e) => a + e.tiers.reduce((b, t) => b + t.sold_count, 0), 0);
-  const totalRevenue = orgEvents.reduce((a, e) => a + e.tiers.reduce((b, t) => b + (t.sold_count * t.price), 0), 0);
-
-  return (
-    <DashboardShell orgId={orgId} sidebarType="organizer">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <h1 className="type-display-md" style={{ marginBottom: 'var(--space-3xl)' }}>Dashboard Overview</h1>
-
-        {/* Metrics */}
-        <section style={{ background: 'var(--color-ink)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-2xl)', marginBottom: 'var(--space-2xl)' }}>
-          <div className="dash-metrics">
-            {[
-              { value: orgEvents.length, label: 'Total Events' },
-              { value: totalTickets.toLocaleString(), label: 'Tickets Sold' },
-              { value: `₹${(totalRevenue / 1000).toFixed(0)}K`, label: 'Revenue' },
-              { value: (scoreQuery.data?.score ?? 0).toLocaleString(), label: 'Score Points' },
-            ].map(m => (
-              <div key={m.label} className="dash-metric">
-                <p className="dash-metric__value">{m.value}</p>
-                <p className="dash-metric__label">{m.label}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Events table */}
-        <section>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-xl)' }}>
-            <h2 className="type-label-mono">Your Events</h2>
-            <Button variant="primary" size="sm" onClick={() => navigate(`/org/${orgId}/events/new`)}>
-              <PlusIcon size={16} /> Create Event
-            </Button>
-          </div>
-          <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-            <table className="dash-events-table">
-              <thead>
-                <tr><th>Event</th><th>Status</th><th>Tickets Sold</th><th>Revenue</th><th></th></tr>
-              </thead>
-              <tbody>
-                {orgEvents.map(e => {
-                  const sold = e.tiers.reduce((a, t) => a + t.sold_count, 0);
-                  const rev = e.tiers.reduce((a, t) => a + (t.sold_count * t.price), 0);
-                  return (
-                    <tr key={e.id}>
-                      <td><strong>{e.title}</strong></td>
-                      <td><EventStateChip state={e.state} /></td>
-                      <td>{sold.toLocaleString()}</td>
-                      <td>₹{rev.toLocaleString()}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        {/* Went to the event's public page, where an
-                            organizer can do nothing but look at their own
-                            listing. */}
-                        <Button variant="secondary" size="sm"
-                          onClick={() => navigate(`/org/${orgId}/events/${e.id}/manage`)}>
-                          Manage
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      </div>
-    </DashboardShell>
-  );
-}
 
 // ── Event Builder ─────────────────────────────────────────────────
 export function EventBuilderPage() {
@@ -499,51 +415,6 @@ export function BulkRequestsPage() {
   );
 }
 
-// ── Org Members ────────────────────────────────────────────────────
-export function OrgMembersPage() {
-  const { orgId } = useParams();
-  const { user } = useAuth();
-  const toast = useToast();
-  const isOwner = user?.org_memberships?.some(m => m.org_id === orgId && m.role === 'owner');
-
-  const membersQuery = useQuery({
-    queryKey: queryKeys.org.members(orgId),
-    queryFn: () => orgsApi.members(orgId),
-    enabled: !!orgId,
-  });
-
-  return (
-    <DashboardShell orgId={orgId} sidebarType="organizer">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-2xl)' }}>
-          <h1 className="type-display-md">Team Members</h1>
-          {isOwner && <Button variant="primary" size="sm" onClick={() => toast.info('Invite sent!')}><PlusIcon size={14} /> Invite Member</Button>}
-        </div>
-        <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-          <table className="admin-table">
-            <thead><tr><th>Member</th><th>Email</th><th>Role</th>{isOwner && <th>Actions</th>}</tr></thead>
-            <tbody>
-              {(membersQuery.data ?? []).length === 0 && (
-                <tr><td colSpan={isOwner ? 4 : 3} style={{ padding: 'var(--space-2xl)', textAlign: 'center', color: 'rgba(22,16,31,0.6)' }}>
-                  {membersQuery.isPending ? 'Loading members…' : 'No members yet.'}
-                </td></tr>
-              )}
-              {(membersQuery.data ?? []).map(m => (
-                <tr key={m.id}>
-                  <td><div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-md)' }}><Avatar name={m.user?.full_name || m.user?.email || '—'} src={m.user?.avatar_url} size="sm" />{m.user?.full_name || '—'}</div></td>
-                  <td style={{ color: 'rgba(22, 16, 31,0.65)' }}>{m.user?.email}</td>
-                  <td><Badge variant={m.role === 'leader' ? 'teal' : 'default'}>{m.role}</Badge></td>
-                  {isOwner && <td>{m.role !== 'leader' && <Button variant="danger" size="sm" onClick={() => toast.info('Member removal is not available yet.')}>Remove</Button>}</td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </DashboardShell>
-  );
-}
-
 // ── Org Group Chat ─────────────────────────────────────────────────
 export function OrgChatPage() {
   const { orgId } = useParams();
@@ -587,178 +458,6 @@ export function OrgChatPage() {
             aria-label="Message input"
           />
           <button onClick={send}>Send</button>
-        </div>
-      </div>
-    </DashboardShell>
-  );
-}
-
-// ── Org Events List ───────────────────────────────────────────────
-export function OrgEventsPage() {
-  const { orgId } = useParams();
-  const navigate = useNavigate();
-  const eventsQuery = useQuery({
-    queryKey: queryKeys.org.events(orgId, {}),
-    queryFn: () => orgsApi.events(orgId),
-    enabled: !!orgId,
-  });
-  const orgEvents = eventsQuery.data ?? [];
-
-  return (
-    <DashboardShell orgId={orgId} sidebarType="organizer">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-2xl)' }}>
-          <h1 className="type-display-md">Your Events</h1>
-          <Button variant="primary" onClick={() => navigate(`/org/${orgId}/events/new`)}><PlusIcon size={16} /> Create Event</Button>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
-          {orgEvents.map(e => (
-            <div key={e.id} style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-xl)', display: 'flex', alignItems: 'center', gap: 'var(--space-xl)', flexWrap: 'wrap' }}>
-              <div style={{ flex: 1, minWidth: 200 }}>
-                <h3 className="type-heading-md" style={{ marginBottom: 4 }}>{e.title}</h3>
-                <p className="type-body-xs" style={{ color: 'rgba(22, 16, 31,0.65)' }}>{e.venue}</p>
-              </div>
-              <EventStateChip state={e.state} />
-              <span className="type-body-sm">{e.tiers.reduce((a, t) => a + t.sold_count, 0)} sold</span>
-              <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
-                <Button variant="secondary" size="sm" onClick={() => navigate(`/events/${e.id}`)}>View</Button>
-                <Button variant="ghost" size="sm" onClick={() => navigate(`/org/${orgId}/events/${e.id}/scan`)}>Scanner</Button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </DashboardShell>
-  );
-}
-
-// ── Interactive Org Analytics Page ─────────────────────────────────
-export function OrgAnalyticsPage() {
-  const { orgId } = useParams();
-  const toast = useToast();
-  const [timeRange, setTimeRange] = useState('30d');
-
-  const monthlySales = [
-    { month: 'Jan', revenue: 140, tickets: 420 },
-    { month: 'Feb', revenue: 220, tickets: 680 },
-    { month: 'Mar', revenue: 180, tickets: 510 },
-    { month: 'Apr', revenue: 310, tickets: 890 },
-    { month: 'May', revenue: 450, tickets: 1240 },
-    { month: 'Jun', revenue: 380, tickets: 980 },
-    { month: 'Jul', revenue: 520, tickets: 1410 },
-    { month: 'Aug', revenue: 640, tickets: 1820 },
-  ];
-
-  const maxRev = Math.max(...monthlySales.map(m => m.revenue));
-
-  const handleExportCSV = () => {
-    toast.success('Analytics CSV report generated and downloaded!');
-  };
-
-  return (
-    <DashboardShell orgId={orgId} sidebarType="organizer">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-2xl)', flexWrap: 'wrap', gap: 'var(--space-lg)' }}>
-          <div>
-            <h1 className="type-display-md">Analytics &amp; Insights</h1>
-            <p className="type-body-sm" style={{ color: 'rgba(22, 16, 31,0.65)', marginTop: 4 }}>
-              Track sales, ticket velocity, and attendee demographics
-            </p>
-          </div>
-          <div style={{ display: 'flex', gap: 'var(--space-md)', alignItems: 'center' }}>
-            <div style={{ display: 'flex', border: 'var(--border-hairline)', borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
-              {['7d', '30d', 'YTD', 'All'].map(range => (
-                <button
-                  key={range}
-                  onClick={() => setTimeRange(range)}
-                  style={{
-                    padding: '6px 14px',
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: 12,
-                    border: 'none',
-                    cursor: 'pointer',
-                    background: timeRange === range ? 'var(--color-ink)' : 'transparent',
-                    color: timeRange === range ? 'var(--color-canvas)' : 'var(--color-ink)',
-                  }}
-                >
-                  {range.toUpperCase()}
-                </button>
-              ))}
-            </div>
-            <Button variant="primary" size="sm" onClick={handleExportCSV}>
-              Export CSV
-            </Button>
-          </div>
-        </div>
-
-        {/* Metrics Overview */}
-        <div style={{ background: 'var(--color-ink)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-2xl)', marginBottom: 'var(--space-2xl)' }}>
-          <div className="dash-metrics">
-            {[
-              { value: '₹24.8L', label: 'Gross Revenue' },
-              { value: '6,450', label: 'Tickets Sold' },
-              { value: '94.2%', label: 'Gate Scan Rate' },
-              { value: '4.8 / 5.0', label: 'Avg Rating' },
-            ].map(m => (
-              <div key={m.label} className="dash-metric">
-                <p className="dash-metric__value">{m.value}</p>
-                <p className="dash-metric__label">{m.label}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Chart + Distribution Section */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 'var(--space-2xl)', alignItems: 'start' }}>
-          {/* Revenue Chart */}
-          <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-2xl)', background: 'var(--color-canvas)' }}>
-            <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-2xl)' }}>Revenue Growth (₹ in Thousands)</h2>
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 'var(--space-lg)', height: 220, paddingTop: 'var(--space-xl)', borderBottom: '2px solid var(--color-hairline)' }}>
-              {monthlySales.map(item => {
-                const heightPct = (item.revenue / maxRev) * 100;
-                return (
-                  <div key={item.month} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, height: '100%', justifyContent: 'flex-end' }}>
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'rgba(22, 16, 31,0.7)' }}>₹{item.revenue}k</span>
-                    <div
-                      style={{
-                        width: '100%',
-                        maxWidth: 36,
-                        height: `${heightPct}%`,
-                        background: 'linear-gradient(180deg, var(--color-accent) 0%, var(--color-ink) 100%)',
-                        borderRadius: '4px 4px 0 0',
-                        transition: 'height 0.4s ease',
-                      }}
-                    />
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 600, color: 'var(--color-ink)', marginTop: 4 }}>{item.month}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Ticket Tier Breakdown */}
-          <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-2xl)', background: 'var(--color-surface-sage)' }}>
-            <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-xl)' }}>Sales by Category</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
-              {[
-                { name: 'Hackathons', pct: 45, color: '#6C4DFF' },
-                { name: 'Cultural Fests', pct: 30, color: '#FF7A29' },
-                { name: 'Music & Open Mic', pct: 15, color: '#16101F' },
-                { name: 'Sports', pct: 10, color: '#FF3D8A' },
-              ].map(cat => (
-                <div key={cat.name}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <span className="type-body-sm" style={{ fontWeight: 600 }}>{cat.name}</span>
-                    <span className="type-label-mono">{cat.pct}%</span>
-                  </div>
-                  <div style={{ width: '100%', height: 8, background: 'rgba(22, 16, 31,0.1)', borderRadius: 4, overflow: 'hidden' }}>
-                    <div style={{ width: `${cat.pct}%`, height: '100%', background: cat.color }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
     </DashboardShell>

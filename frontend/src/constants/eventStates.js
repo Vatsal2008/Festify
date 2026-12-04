@@ -23,6 +23,7 @@ export const EVENT_STATE_LABELS = {
   completed:    'Completed',
   postponed:    'Postponed',
   cancelled:    'Cancelled',
+  expired:      'Ended',
 };
 
 export const EVENT_STATE_COLORS = {
@@ -36,6 +37,7 @@ export const EVENT_STATE_COLORS = {
   completed:    'var(--state-completed)',
   postponed:    'var(--state-postponed)',
   cancelled:    'var(--state-cancelled)',
+  expired:      'var(--state-completed)',
 };
 
 // States where tickets can be purchased

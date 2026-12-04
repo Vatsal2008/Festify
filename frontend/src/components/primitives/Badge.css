@@ -50,6 +50,7 @@
 .badge--state-sold-out     { background: var(--color-error-bg); color: var(--state-sold-out-text); }
 .badge--state-ongoing      { background: rgba(255,61,138,0.12); color: var(--state-ongoing-text); }
 .badge--state-completed    { background: rgba(138,127,158,0.15); color: var(--state-completed-text); }
+.badge--state-expired      { background: rgba(138,127,158,0.15); color: var(--state-completed-text); }
 .badge--state-postponed    { background: var(--color-warning-bg); color: var(--state-postponed-text); }
 .badge--state-cancelled    { background: var(--color-error-bg); color: var(--state-cancelled-text); }
 

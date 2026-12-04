@@ -96,7 +96,7 @@ export default function OrganizerApplicationPage() {
                   Head to your dashboard to create and manage events.
                 </p>
               </div>
-              <Button variant="primary" onClick={() => navigate(`/org/${user.org_memberships[0].org_id}/dashboard`)}>
+              <Button variant="primary" onClick={() => navigate(`/org/${user.org_memberships[0].org_id}`)}>
                 Open dashboard
               </Button>
             </motion.div>
