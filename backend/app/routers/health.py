@@ -1,11 +1,19 @@
+import logging
 import socket
+import time
+from concurrent.futures import ThreadPoolExecutor
 
-from fastapi import APIRouter
+import httpx
+from fastapi import APIRouter, Depends
 
+from app.authz import super_admin
+from app.core import email_client, redis_client
 from app.core.config import settings
 from app.core.email_client import active_transport, configured_transports
+from app.core.supabase_client import get_supabase
 
 router = APIRouter(tags=["health"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("/health")
@@ -119,3 +127,102 @@ def egress_check():
             entry["result"] = {"dns": f"{type(e).__name__}: {e}"}
         results.append(entry)
     return {"targets": results}
+
+
+# ── live integration checks ───────────────────────────────────────
+
+CHECK_TIMEOUT = 5.0
+
+
+class NotConfigured(Exception):
+    pass
+
+
+def _need(*values: str) -> None:
+    if not all((v or "").strip() for v in values):
+        raise NotConfigured
+
+
+def _check_supabase():
+    _need(settings.supabase_url, settings.supabase_service_role_key)
+    get_supabase().table("events").select("id").limit(1).execute()
+
+
+def _check_redis():
+    _need(settings.upstash_redis_rest_url, settings.upstash_redis_rest_token)
+    if not redis_client.ping():
+        raise RuntimeError("no PONG")
+
+
+def _check_storage():
+    _need(settings.supabase_url, settings.supabase_service_role_key)
+    from app.routers.media import BUCKET
+
+    get_supabase().storage.get_bucket(BUCKET)
+
+
+def _check_razorpay():
+    _need(settings.razorpay_key_id, settings.razorpay_key_secret)
+    # An authenticated read of at most one record: proves the key pair
+    # without creating anything.
+    r = httpx.get(
+        "https://api.razorpay.com/v1/payments",
+        params={"count": 1},
+        auth=(settings.razorpay_key_id, settings.razorpay_key_secret),
+        timeout=CHECK_TIMEOUT,
+    )
+    r.raise_for_status()
+
+
+def _check_email():
+    results = email_client.check_reachability(timeout=CHECK_TIMEOUT)
+    configured = [v for v in results.values() if v.get("configured")]
+    if not configured:
+        raise NotConfigured
+    if not any(v.get("reachable") for v in configured):
+        raise RuntimeError("no transport reachable")
+
+
+def _check_fcm():
+    _need(settings.firebase_service_account_path)
+    from google.oauth2 import service_account
+
+    # Loads and parses the key; no network call, no message sent.
+    service_account.Credentials.from_service_account_file(settings.firebase_service_account_path)
+
+
+INTEGRATION_CHECKS = {
+    "supabase": _check_supabase,
+    "redis": _check_redis,
+    "storage": _check_storage,
+    "razorpay": _check_razorpay,
+    "email": _check_email,
+    "fcm": _check_fcm,
+}
+
+
+def _timed(name: str, check) -> dict:
+    started = time.perf_counter()
+    try:
+        check()
+        status = "ok"
+    except NotConfigured:
+        return {"status": "not_configured", "latency_ms": None}
+    except Exception as e:
+        # Why goes to the server log, never into the response.
+        logger.warning("integration check %s failed: %s", name, type(e).__name__)
+        status = "fail"
+    return {"status": status, "latency_ms": round((time.perf_counter() - started) * 1000)}
+
+
+@router.get("/health/integrations")
+def integrations(_: dict = Depends(super_admin)):
+    """Live, lightweight check of each external service: status and
+    latency only. Reads one row, PINGs, looks up the bucket, makes one
+    authenticated read, opens a connection to the mail endpoints and
+    loads the FCM key -- nothing is written or sent. Super admin only."""
+    with ThreadPoolExecutor(max_workers=len(INTEGRATION_CHECKS)) as pool:
+        futures = {name: pool.submit(_timed, name, fn) for name, fn in INTEGRATION_CHECKS.items()}
+        checks = {name: f.result() for name, f in futures.items()}
+    overall = "ok" if all(c["status"] != "fail" for c in checks.values()) else "degraded"
+    return {"status": overall, "checks": checks}
