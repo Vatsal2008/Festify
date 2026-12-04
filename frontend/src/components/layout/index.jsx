@@ -5,6 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { notificationsApi } from '@/lib/api/endpoints';
 import { useUIStore } from '@/store/uiStore';
+import { organizerHome, useMyOrgs, useWorkspacePrefs } from '@/lib/workspace';
+import OrgShell from './OrgShell';
 import {
   BellIcon, HomeIcon, SearchIcon, TicketIcon, UserIcon,
   BarChartIcon, CalendarIcon, UsersIcon, MessageSquareIcon,
@@ -37,10 +39,13 @@ export function CanvasBand({ children, variant = '', className = '', style }) {
 
 /* ── TopNav (Floating Capsule + Floating Notification Bell on Right) ── */
 export function TopNav() {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const orgId = user?.org_memberships?.[0]?.org_id;
+  // The way into organizer mode, shown only to members of an org.
+  const { orgs } = useMyOrgs();
+  const { lastOrgId, set: setPrefs } = useWorkspacePrefs();
+  const orgHome = isAuthenticated ? organizerHome(orgs, lastOrgId) : null;
 
   // A bell with no count is decoration. Polled rather than invalidated,
   // because notifications are created by server-side events the client
@@ -92,14 +97,6 @@ export function TopNav() {
               </li>
             ))}
 
-            {isAuthenticated && orgId && (
-              <li>
-                <Link to={`/org/${orgId}/dashboard`} className={`top-nav__link ${location.pathname.includes('/org/') ? 'top-nav__link--active' : ''}`}>
-                  Dashboard
-                </Link>
-              </li>
-            )}
-
             {isAuthenticated ? (
               // Sign Out lives on the profile page, not here. A
               // destructive action sitting one slip away from Profile in
@@ -118,6 +115,18 @@ export function TopNav() {
               </li>
             )}
           </ul>
+
+          {/* Outside the link list so it stays visible on phones, where
+              the list collapses into the bottom tab bar. */}
+          {orgHome && (
+            <Link
+              to={orgHome}
+              className="top-nav__link top-nav__link--mode"
+              onClick={() => setPrefs({ mode: 'organizer' })}
+            >
+              Organizer<span className="top-nav__mode-extra">&nbsp;view</span>
+            </Link>
+          )}
 
           {/* Floating Bell Icon on the Right */}
           {isAuthenticated && (
@@ -247,6 +256,12 @@ export function PageShell({ children }) {
 /* ── DashboardShell ── */
 export function DashboardShell({ children, orgId, sidebarType = 'organizer' }) {
   const sidebarOpen = useUIStore((s) => s.sidebarOpen);
+
+  // Organizer pages live in their own workspace, with nav filtered by the
+  // member's capabilities. Admin panels keep the sidebar below.
+  if (sidebarType === 'organizer' && orgId) {
+    return <OrgShell orgId={orgId}>{children}</OrgShell>;
+  }
 
   return (
     <div className="dashboard-shell">
