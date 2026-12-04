@@ -1,5 +1,6 @@
 import logging
 import re
+import secrets
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -63,6 +64,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Readable by the frontend: the cooldown on a 429, and cache hits.
+    expose_headers=["Retry-After", "X-Cache"],
 )
 
 _VERCEL_ORIGIN = re.compile(r"^https://[a-z0-9-]+\.vercel\.app$")
@@ -93,11 +96,17 @@ def _cors_headers_for(request: Request) -> dict:
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    """Return unhandled errors as JSON the browser can actually read."""
-    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    """Return unhandled errors as JSON the browser can actually read.
+
+    The exception text stays in the server log under a reference id. It
+    used to be sent to the client, where it could carry SQL, hostnames or
+    values from the failing request.
+    """
+    ref = secrets.token_hex(4)
+    logger.exception("Unhandled error [%s] on %s %s", ref, request.method, request.url.path)
     return JSONResponse(
         status_code=500,
-        content={"detail": f"{type(exc).__name__}: {exc}"},
+        content={"detail": f"Something went wrong on our side (ref {ref}). Please try again."},
         headers=_cors_headers_for(request),
     )
 
