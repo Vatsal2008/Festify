@@ -39,6 +39,7 @@ from app.routers import (
     tickets,
     user_groups,
     waitlist,
+    wallet_live,
     webhooks,
     wishlist,
 )
@@ -115,6 +116,7 @@ app.include_router(health.router)
 app.include_router(jobs.router)
 app.include_router(gate_scanner.router)
 app.include_router(gate_scanner.tokens_router)
+app.include_router(wallet_live.router)
 app.include_router(auth.router)
 app.include_router(org_groups.router)
 app.include_router(events.router)
