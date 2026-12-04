@@ -15,6 +15,8 @@ export const authApi = {
 // ── events ────────────────────────────────────────────────────────
 export const eventsApi = {
   list: (params = {}) => api.get('/events', { params }).then(r => r.data),
+  // { items, next_cursor } -- keyset pages for infinite lists.
+  page: (params = {}) => api.get('/events', { params: { ...params, paged: true } }).then(r => r.data),
   get: (id) => api.get(`/events/${id}`).then(r => r.data),
   create: (body) => api.post('/events', body).then(r => r.data),
   tiers: (id) => api.get(`/events/${id}/tiers`).then(r => r.data),
@@ -159,12 +161,27 @@ export const gateApi = {
   close: (eventId) => api.post(`/events/${eventId}/gate/close`).then(r => r.data),
 };
 
+// ── gate links and the offline scanner ────────────────────────────
+export const gateLinksApi = {
+  list: (eventId) => api.get(`/events/${eventId}/gate-tokens`).then(r => r.data),
+  // The response carries the token once; it is never retrievable again.
+  create: (eventId, label) => api.post(`/events/${eventId}/gate-tokens`, { label }).then(r => r.data),
+  revoke: (eventId, id) => api.delete(`/events/${eventId}/gate-tokens/${id}`).then(r => r.data),
+};
+
 // ── orgs ──────────────────────────────────────────────────────────
 export const orgsApi = {
   get: (id) => api.get(`/org-groups/${id}`).then(r => r.data),
   create: (body) => api.post('/org-groups', body).then(r => r.data),
   events: (id) => api.get(`/org-groups/${id}/events`).then(r => r.data),
   members: (id) => api.get(`/org-groups/${id}/members`).then(r => r.data),
+  addMember: (id, email, role) => api.post(`/org-groups/${id}/members`, { email, role }).then(r => r.data),
+  setMemberRole: (id, memberId, role) =>
+    api.patch(`/org-groups/${id}/members/${memberId}`, { role }).then(r => r.data),
+  removeMember: (id, memberId) => api.delete(`/org-groups/${id}/members/${memberId}`).then(r => r.data),
+  sales: (id) => api.get(`/org-groups/${id}/sales`).then(r => r.data),
+  attendees: (id, eventId, params = {}) =>
+    api.get(`/org-groups/${id}/events/${eventId}/attendees`, { params }).then(r => r.data),
   payouts: (id) => api.get(`/org-groups/${id}/payouts`).then(r => r.data),
   score: (id) => api.get(`/org-groups/${id}/score`).then(r => r.data),
   toggleFollow: (id) => api.post(`/org-groups/${id}/follow`).then(r => r.data),
