@@ -170,6 +170,19 @@ img, video {
   border: 0;
 }
 
+/* Touch targets: small controls get a 44×44px hit area without changing
+   how they are drawn. */
+button.tag, .hype-btn, .wishlist-btn, .home-section-header__link { position: relative; }
+button.tag::after, .hype-btn::after, .wishlist-btn::after, .home-section-header__link::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+
 .truncate {
   overflow: hidden;
   text-overflow: ellipsis;

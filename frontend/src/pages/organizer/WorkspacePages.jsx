@@ -65,7 +65,7 @@ function LoadError({ error, onRetry, what = 'this' }) {
   return (
     <div className="ws-error" role="alert">
       <span>{errorInfo(error, `Couldn't load ${what}.`).message}</span>
-      <Button variant="secondary" size="sm" onClick={onRetry}>Try again</Button>
+      <Button variant="secondary" onClick={onRetry}>Try again</Button>
     </div>
   );
 }
@@ -201,10 +201,10 @@ export function OrgOverviewPage() {
                 <div className="ws-row">
                   {e.state && <EventStateChip state={e.state} />}
                   {can(CAPS.EVENTS_EDIT) && (
-                    <Link className="btn btn--secondary btn--sm" to={`/org/${orgId}/events/${e.id}/manage`}>Manage</Link>
+                    <Link className="btn btn--secondary" to={`/org/${orgId}/events/${e.id}/manage`}>Manage</Link>
                   )}
                   {canGate && (
-                    <Link className="btn btn--ghost btn--sm" to={`/org/${orgId}/gate?event=${e.id}`}>Gate</Link>
+                    <Link className="btn btn--ghost" to={`/org/${orgId}/gate?event=${e.id}`}>Gate</Link>
                   )}
                 </div>
               </li>
@@ -254,9 +254,9 @@ export function OrgEventsListPage() {
                   <td className="num">{soldOf(e).toLocaleString('en-IN')}</td>
                   <td>
                     <div className="ws-row" style={{ justifyContent: 'flex-end' }}>
-                      <Link className="btn btn--secondary btn--sm" to={`/org/${orgId}/events/${e.id}/manage`}>Manage</Link>
-                      <Link className="btn btn--ghost btn--sm" to={`/org/${orgId}/gate?event=${e.id}`}>Gate</Link>
-                      <Link className="btn btn--ghost btn--sm" to={`/events/${e.id}`}>Public page</Link>
+                      <Link className="btn btn--secondary" to={`/org/${orgId}/events/${e.id}/manage`}>Manage</Link>
+                      <Link className="btn btn--ghost" to={`/org/${orgId}/gate?event=${e.id}`}>Gate</Link>
+                      <Link className="btn btn--ghost" to={`/events/${e.id}`}>Public page</Link>
                     </div>
                   </td>
                 </tr>
@@ -548,7 +548,6 @@ export function OrgTeamPage() {
                           {manage && (
                             <Button
                               variant="ghost"
-                              size="sm"
                               ariaLabel={`Remove ${name}`}
                               isDisabled={remove.isPending}
                               onClick={() => { if (window.confirm(`Remove ${name} from the team?`)) remove.mutate(m.id); }}
@@ -669,8 +668,8 @@ function GateLinks({ eventId }) {
           <p><strong>Copy this now.</strong> It is shown once and can&apos;t be retrieved later.</p>
           <input className="ws-field" readOnly value={fresh} onFocus={(e) => e.target.select()} aria-label="New scanner link" />
           <div className="ws-row">
-            <Button variant="secondary" size="sm" onClick={copy}>Copy link</Button>
-            <Button variant="ghost" size="sm" onClick={() => setFresh(null)}>Done</Button>
+            <Button variant="secondary" onClick={copy}>Copy link</Button>
+            <Button variant="ghost" onClick={() => setFresh(null)}>Done</Button>
           </div>
         </div>
       )}
@@ -694,7 +693,7 @@ function GateLinks({ eventId }) {
               {l.revoked_at ? (
                 <span className="ws-pill ws-pill--bad">Revoked</span>
               ) : (
-                <Button variant="ghost" size="sm" isDisabled={revoke.isPending} onClick={() => revoke.mutate(l.id)}>Revoke</Button>
+                <Button variant="ghost" isDisabled={revoke.isPending} onClick={() => revoke.mutate(l.id)}>Revoke</Button>
               )}
             </li>
           ))}
