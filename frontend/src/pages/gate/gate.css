@@ -1,0 +1,200 @@
+/* pages/gate/gate.css — the gate scanner. Dark, high contrast, big
+   targets: used one-handed, outdoors, in a queue. Mobile-first; on a
+   wide screen the column just stays readable. */
+
+.gate {
+  min-height: 100vh;
+  background: var(--color-ink);
+  color: var(--color-canvas);
+  padding: var(--space-lg) var(--space-lg) var(--space-4xl);
+  display: grid;
+  gap: var(--space-lg);
+  align-content: start;
+  max-width: 640px;
+  margin: 0 auto;
+  font-family: var(--font-ui);
+}
+
+.gate--state {
+  align-content: center;
+  text-align: center;
+  justify-items: center;
+  max-width: 480px;
+}
+.gate--state h1 { font-family: var(--font-display); font-size: 28px; line-height: 1.15; }
+.gate--state p { color: rgba(251, 247, 240, 0.8); }
+
+.gate-bar { display: grid; gap: var(--space-sm); }
+.gate-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--color-live);
+}
+.gate-bar h1 {
+  font-family: var(--font-display);
+  font-size: clamp(22px, 6vw, 30px);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.gate-bar__status { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+
+.gate-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(251, 247, 240, 0.3);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+.gate-chip--ok { border-color: var(--color-success); color: var(--color-success); }
+.gate-chip--warn { border-color: var(--color-warning); color: var(--color-warning); }
+
+.gate-counts { font-size: var(--text-body-md); color: rgba(251, 247, 240, 0.85); }
+.gate-counts strong { font-family: var(--font-display); font-size: 28px; color: var(--color-canvas); font-variant-numeric: tabular-nums; }
+.gate-counts span { color: var(--color-warning); }
+
+.gate-note {
+  border-radius: var(--radius-md);
+  padding: var(--space-md) var(--space-lg);
+  display: grid;
+  gap: var(--space-sm);
+  font-size: var(--text-body-sm);
+}
+.gate-note--warn { background: rgba(255, 122, 41, 0.16); border: 1px solid var(--color-warning); }
+.gate-note--bad { background: rgba(255, 61, 90, 0.16); border: 1px solid var(--color-error); }
+
+/* The verdict: the one thing the operator must see from arm's length. */
+.gate-verdict {
+  border-radius: var(--radius-lg);
+  padding: var(--space-xl);
+  min-height: 132px;
+  display: grid;
+  align-content: center;
+  gap: var(--space-xs);
+  color: var(--color-ink);
+  transition: background-color 120ms ease;
+}
+.gate-verdict__title { font-family: var(--font-display); font-weight: 800; font-size: clamp(32px, 10vw, 48px); line-height: 1; }
+.gate-verdict__detail { font-size: var(--text-body-md); font-weight: 600; }
+.gate-verdict__meta { font-family: var(--font-mono); font-size: 12px; opacity: 0.8; }
+.gate-verdict--idle { background: rgba(251, 247, 240, 0.08); color: var(--color-canvas); }
+.gate-verdict--busy { background: rgba(251, 247, 240, 0.16); color: var(--color-canvas); }
+.gate-verdict--ok { background: var(--color-success); }
+.gate-verdict--warn { background: var(--color-warning); }
+.gate-verdict--bad { background: var(--color-error); }
+
+.gate-cam { display: grid; gap: var(--space-md); }
+.gate-cam__view {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  max-height: 60vh;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--color-ink-deep);
+  display: grid;
+  place-items: center;
+}
+.gate-cam__view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.gate-cam__view:not(.gate-cam__view--on) video { display: none; }
+.gate-cam__idle { color: rgba(251, 247, 240, 0.6); font-family: var(--font-mono); font-size: 12px; text-transform: uppercase; letter-spacing: 1.2px; }
+.gate-cam__frame {
+  position: absolute;
+  inset: 18%;
+  border: 3px solid var(--color-live);
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 100vmax rgba(11, 7, 20, 0.35);
+}
+
+.gate-btn {
+  min-height: 48px;
+  padding: 0 var(--space-xl);
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(251, 247, 240, 0.5);
+  background: transparent;
+  color: var(--color-canvas);
+  font: inherit;
+  font-weight: 700;
+  font-size: var(--text-body-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+.gate-btn:hover:not(:disabled) { background: rgba(251, 247, 240, 0.1); }
+.gate-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.gate-btn--primary { background: var(--color-live); color: var(--color-ink); border-color: var(--color-live); }
+.gate-btn--primary:hover:not(:disabled) { background: var(--color-live); filter: brightness(0.95); }
+.gate-btn--quiet { border-color: transparent; text-decoration: underline; }
+.gate-btn:focus-visible, .gate-day:focus-within, .gate-manual input:focus-visible {
+  outline: 3px solid var(--color-live);
+  outline-offset: 2px;
+}
+
+.gate-days { border: none; display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
+.gate-days legend { font-family: var(--font-mono); font-size: 12px; text-transform: uppercase; letter-spacing: 1.2px; margin-right: var(--space-sm); float: left; line-height: 44px; }
+.gate-day {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(251, 247, 240, 0.3);
+  font-weight: 700;
+  cursor: pointer;
+}
+.gate-day input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.gate-day--on { background: var(--color-canvas); color: var(--color-ink); }
+
+.gate-manual { display: grid; gap: var(--space-xs); }
+.gate-manual label { font-size: var(--text-body-sm); color: rgba(251, 247, 240, 0.8); }
+.gate-manual__row { display: flex; gap: var(--space-sm); }
+.gate-manual input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(251, 247, 240, 0.4);
+  background: rgba(251, 247, 240, 0.06);
+  color: var(--color-canvas);
+  padding: 0 var(--space-md);
+  font-family: var(--font-mono);
+  font-size: 16px; /* stops iOS zooming in */
+}
+
+.gate-panel h2 {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: rgba(251, 247, 240, 0.7);
+  margin-bottom: var(--space-sm);
+}
+.gate-panel ul { display: grid; gap: var(--space-xs); }
+.gate-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-md);
+  border-left: 4px solid rgba(251, 247, 240, 0.3);
+  background: rgba(251, 247, 240, 0.05);
+  font-size: var(--text-body-sm);
+}
+.gate-row--ok { border-left-color: var(--color-success); }
+.gate-row--warn { border-left-color: var(--color-warning); }
+.gate-row--bad { border-left-color: var(--color-error); }
+.gate-row__time { font-family: var(--font-mono); font-size: 12px; opacity: 0.75; white-space: nowrap; }
+
+.gate-foot { display: flex; flex-wrap: wrap; gap: var(--space-sm); padding-top: var(--space-lg); border-top: 1px solid rgba(251, 247, 240, 0.15); }
+.gate-foot__meta { width: 100%; font-family: var(--font-mono); font-size: 11px; color: rgba(251, 247, 240, 0.6); }
+
+@media (prefers-reduced-motion: reduce) {
+  .gate-verdict { transition: none; }
+}
