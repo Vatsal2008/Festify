@@ -1,4 +1,5 @@
 import secrets
+from datetime import datetime, timezone
 
 import razorpay.errors
 from fastapi import APIRouter, Depends, HTTPException
@@ -25,6 +26,36 @@ def _check_capacity(supabase, tier_id: str, pool_capacity: int, requested_qty: i
         raise HTTPException(status_code=409, detail="Not enough tickets remaining in this tier")
 
 
+PURCHASABLE_STATUSES = {"live", "early_access", "on_sale"}
+
+
+def _check_on_sale(supabase, event_id: str) -> None:
+    """Refuse orders for events that are unpublished, cancelled or over.
+
+    Nothing checked this before, so a ticket could be bought for a draft,
+    a cancelled event, or one that finished last month.
+    """
+    rows = (
+        supabase.table("events")
+        .select("status, starts_at, ends_at")
+        .eq("id", event_id)
+        .execute()
+        .data
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Event not found")
+    event = rows[0]
+    if event.get("status") not in PURCHASABLE_STATUSES:
+        raise HTTPException(status_code=409, detail="Tickets for this event are not on sale.")
+    end = event.get("ends_at") or event.get("starts_at")
+    if end:
+        try:
+            if datetime.fromisoformat(str(end).replace("Z", "+00:00")) < datetime.now(timezone.utc):
+                raise HTTPException(status_code=409, detail="This event has already ended.")
+        except ValueError:
+            pass
+
+
 @router.post("")
 def create_order(body: OrderCreate, current_user: dict = Depends(get_current_user)):
     if body.quantity < 1:
@@ -37,6 +68,7 @@ def create_order(body: OrderCreate, current_user: dict = Depends(get_current_use
         raise HTTPException(status_code=404, detail="Ticket tier not found")
     tier = tier_result.data[0]
 
+    _check_on_sale(supabase, tier["event_id"])
     _check_capacity(supabase, tier["id"], tier["pool_capacity"], body.quantity)
 
     total_amount = tier["price"] * body.quantity
