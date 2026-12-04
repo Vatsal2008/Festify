@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     # Preferred over the other transports when set, because it is the one
     # deliberately configured for this deployment.
     local_api_key: str = ""
-    local_mail_url: str = "https://envy-twilight-happiest.ngrok-free.dev/mail"
+    local_mail_url: str = ""
 
     # The From address for HTTP providers. Falls back to SMTP_MAIL so a
     # deployment that already has that set does not need a second var.

@@ -3,7 +3,7 @@ import socket
 from fastapi import APIRouter
 
 from app.core.config import settings
-from app.core.email_client import active_transport
+from app.core.email_client import active_transport, configured_transports
 
 router = APIRouter(tags=["health"])
 
@@ -32,13 +32,16 @@ def config_check():
     def configured(*values: str) -> bool:
         return all(bool((v or "").strip()) for v in values)
 
+    transports = configured_transports()
     return {
         "email": {
-            # Which transport a send would actually take. "none" means no
-            # credentials at all; "smtp" on a host that firewalls SMTP
-            # ports means every send will fail -- see /health/egress.
+            # The transport a send tries first, and the full failover
+            # order. "none" means no credentials at all; "smtp" alone on a
+            # host that firewalls SMTP ports means every send will fail --
+            # see /health/egress.
             "transport": active_transport(),
-            "configured": active_transport() != "none",
+            "failover_order": transports,
+            "configured": bool(transports),
             "smtp_host": settings.smtp_host,
             "smtp_port": settings.smtp_port,
             # Which transports have credentials at all. Presence only --
@@ -50,7 +53,9 @@ def config_check():
                 "brevo": configured(settings.brevo_api_key),
                 "smtp": configured(settings.smtp_mail, settings.smtp_password),
             },
-            "relay_url": settings.local_mail_url,
+            # Configured or not -- never the URL. It used to be returned
+            # here, which published a personal tunnel address to anyone.
+            "relay": "configured" if configured(settings.local_mail_url) else "not configured",
         },
         # Without a signing key nobody can log in at all, and the failure
         # surfaces from inside the JWT library as a bare 500 rather than

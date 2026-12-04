@@ -51,10 +51,11 @@ class Settings(BaseSettings):
     # Self-hosted relay: a mail API running on a developer machine and
     # published over an HTTPS tunnel. Render blocks outbound SMTP but not
     # port 443, so this reaches Gmail by proxy through that machine.
-    # Preferred over the other transports when set, because it is the one
-    # deliberately configured for this deployment.
+    # Tried first when set; if it is down, sends fail over to the next
+    # configured transport. No default: a personal tunnel URL does not
+    # belong in source, and /health/config never reveals this value.
     local_api_key: str = ""
-    local_mail_url: str = "https://envy-twilight-happiest.ngrok-free.dev/mail"
+    local_mail_url: str = ""
 
     # The From address for HTTP providers. Falls back to SMTP_MAIL so a
     # deployment that already has that set does not need a second var.
