@@ -137,15 +137,26 @@ def _get_ticket_or_404(supabase, ticket_id: str) -> dict:
 def get_ticket(ticket_id: str, current_user: dict = Depends(get_current_user)):
     supabase = get_supabase()
     ticket = _get_ticket_or_404(supabase, ticket_id)
+    event = (
+        supabase.table("events").select("org_group_id, qr_revealed_at").eq("id", ticket["event_id"]).execute()
+    )
+    ev = event.data[0] if event.data else {}
 
-    if ticket["owner_id"] != current_user["id"]:
-        event = supabase.table("events").select("org_group_id").eq("id", ticket["event_id"]).execute()
-        org_group_id = event.data[0]["org_group_id"] if event.data else None
+    is_holder = ticket["owner_id"] == current_user["id"]
+    if not is_holder:
+        org_group_id = ev.get("org_group_id")
         if not org_group_id:
             raise HTTPException(status_code=403, detail="Not your ticket")
         require_capability(current_user, org_group_id, "attendees.view", "scanner.use", "checkin.assist")
 
-    return ticket
+    # The scan secret follows the wallet's rule: the holder gets it once
+    # the organizer reveals codes, and nobody else gets it at all.
+    code = ticket.get("verify_code") or ""
+    return {
+        **ticket,
+        "verify_code": code if is_holder and ev.get("qr_revealed_at") else None,
+        "booking_code": code[:8].upper(),
+    }
 
 
 @router.post("/scan")

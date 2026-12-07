@@ -409,9 +409,9 @@ export default function EventDetailPage() {
                 <p className="type-body-md">
                   Your {successOrder?.tickets?.length === 1 ? 'ticket' : 'tickets'} for <strong>{ev.title}</strong> {successOrder?.tickets?.length === 1 ? 'is' : 'are'} confirmed. The QR code is ready in your ticket wallet.
                 </p>
-                {successOrder?.tickets?.[0]?.verify_code && (
+                {successOrder?.tickets?.[0]?.booking_code && (
                   <Badge variant="success">
-                    Code: {successOrder.tickets[0].verify_code.slice(0, 8).toUpperCase()}
+                    Code: {successOrder.tickets[0].booking_code}
                   </Badge>
                 )}
               </div>
