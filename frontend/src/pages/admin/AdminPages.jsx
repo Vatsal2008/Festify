@@ -8,7 +8,7 @@ import Badge from '@/components/primitives/Badge';
 import { Avatar } from '@/components/primitives/Primitives';
 import { useToast } from '@/store/uiStore';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { platformApi, adminApi, supportApi, eventsApi, collegeAdminApi, mediaMaintenanceApi } from '@/lib/api/endpoints';
+import { platformApi, adminApi, supportApi, theftApi, eventsApi, collegeAdminApi, mediaMaintenanceApi } from '@/lib/api/endpoints';
 import { apiError } from '@/lib/api/client';
 import { queryKeys } from '@/constants/queryKeys';
 import { ZapIcon, PlusIcon, BarChartIcon } from '@/components/icons/Icons';
@@ -665,9 +665,21 @@ export function SuperAdminSupportPage() {
   const toast = useToast();
   const qc = useQueryClient();
   const ticketsQuery = useQuery({ queryKey: queryKeys.superAdmin.support({}), queryFn: platformApi.allSupportTickets });
+  // Stolen-ticket reports share this list (source 'theft_report') but live
+  // in their own table: they are decided through /theft-reports. Sending
+  // them to the support-ticket resolve endpoint answered 404.
   const resolveMutation = useMutation({
-    mutationFn: (id) => supportApi.resolve(id),
+    mutationFn: ({ id, source, approve }) =>
+      source === 'theft_report'
+        ? (approve ? theftApi.approve(id) : theftApi.reject(id))
+        : supportApi.resolve(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.superAdmin.support({}) }),
+  });
+  const decide = (t, approve) => resolveMutation.mutate({ id: t.id, source: t.source, approve }, {
+    onSuccess: () => toast.success(
+      t.source !== 'theft_report' ? 'Ticket resolved' : approve ? 'Ticket reissued' : 'Report rejected',
+    ),
+    onError: (e) => toast.error(apiError(e)),
   });
   const tickets = ticketsQuery.data ?? [];
 
@@ -681,14 +693,21 @@ export function SuperAdminSupportPage() {
             <tbody>
               {tickets.map(t => (
                 <tr key={t.id}>
-                  <td><code style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{t.type}</code></td>
-                  <td>{t.raised_by}</td>
+                  <td><code style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{t.subject ?? t.kind}</code></td>
+                  <td>{t.raised_by_user?.full_name || t.raised_by_user?.email || '—'}</td>
                   <td>{t.college || '—'}</td>
-                  <td><Badge variant={t.status === 'resolved' ? 'success' : 'warning'}>{t.status}</Badge></td>
+                  <td><Badge variant={['resolved', 'approved'].includes(t.status) ? 'success' : t.status === 'rejected' ? 'default' : 'warning'}>{t.status}</Badge></td>
                   <td>
-                    {t.status === 'pending' && (
-                      <Button variant="primary" size="sm" onClick={() => resolveMutation.mutate(t.id, { onSuccess: () => toast.success('Ticket resolved'), onError: (e) => toast.error(apiError(e)) })}>Resolve</Button>
-                    )}
+                    {/* Support tickets are stored as 'open'; theft reports as 'pending'. */}
+                    {['open', 'pending'].includes(t.status) && (t.source === 'theft_report' ? (
+                      <div className="admin-actions">
+                        <Button variant="primary" size="sm" isLoading={resolveMutation.isPending && resolveMutation.variables?.id === t.id}
+                          onClick={() => decide(t, true)}>Reissue ticket</Button>
+                        <Button variant="danger" size="sm" onClick={() => decide(t, false)}>Reject</Button>
+                      </div>
+                    ) : (
+                      <Button variant="primary" size="sm" onClick={() => decide(t)}>Resolve</Button>
+                    ))}
                   </td>
                 </tr>
               ))}
