@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 
-from app.authz import STORAGE_ROLE, require_college_admin, require_super_admin, super_admin
+from app.authz import STORAGE_ROLE, is_super_admin, require_college_admin, require_super_admin, super_admin
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import OrgBanCreate, OrgFlagCreate, OrganizerApplicationCreate
@@ -147,9 +147,11 @@ def _decide_application(application_id: str, current_user: dict, decision: str) 
     if application["status"] != "pending":
         raise HTTPException(status_code=409, detail="Application already decided")
 
-    if application["routed_to"] == "college_admin":
+    # The admin panel lists every application to a super admin, college
+    # ones included, so a stepped-up super admin may decide any of them.
+    if application["routed_to"] == "college_admin" and not is_super_admin(current_user):
         require_college_admin(current_user["id"], application["college_id"])
-    else:
+    elif application["routed_to"] != "college_admin":
         require_super_admin(current_user)
 
     updated = (
