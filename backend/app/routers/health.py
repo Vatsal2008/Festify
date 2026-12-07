@@ -4,10 +4,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from app.authz import super_admin
-from app.core import email_client, redis_client
+from app.core import email_client, ratelimit, redis_client
 from app.core.config import settings
 from app.core.email_client import active_transport, configured_transports
 from app.core.supabase_client import get_supabase
@@ -101,8 +101,13 @@ def _probe(family: int, sockaddr) -> str:
         sock.close()
 
 
+# Each egress check opens up to six sockets with 20 s timeouts; keep the
+# public endpoint from becoming a cheap way to tie up workers.
+EGRESS_CHECKS_PER_MINUTE = 6
+
+
 @router.get("/health/egress")
-def egress_check():
+def egress_check(request: Request):
     """Which outbound destinations this host can actually open a socket to.
 
     "Network is unreachable" has two causes needing opposite fixes: the
@@ -111,6 +116,10 @@ def egress_check():
     (only fixable by sending mail over HTTPS instead). Probing each
     address family separately tells them apart; guessing does not.
     """
+    ratelimit.enforce(
+        f"health-egress:{ratelimit.client_ip(request)}", EGRESS_CHECKS_PER_MINUTE, 60,
+        "Too many egress checks. Try again in a minute.",
+    )
     results = []
     for host, port, purpose in _EGRESS_TARGETS:
         entry = {"target": f"{host}:{port}", "purpose": purpose}
