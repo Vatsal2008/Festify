@@ -22,6 +22,7 @@ migration creates:
 | `ticket_groups.py` | ticket-group tables |
 | `services/notifications.py` | `notifications`, `notification_preferences` |
 | `theft.py`, `tickets.py` | ticket statuses `revoked`, `cancelled`, `theft_reported`, `used` (0001's CHECK allows only `issued/scanned/expired`) |
+| `theft.py`, `platform.py` | `ticket_theft_reports.status`, `.routed_to`, `.college_id`, `.reason`, `.reviewed_by`, `.reviewed_at`, `.review_note`, `.replacement_ticket_id` (0001 creates only id, ticket, reporter, number, time) |
 | `org_groups` reads | `score`, `successful_event_count`, `trust_tier` |
 | `college_verification.py` | `colleges.domain`, `users.college_verified_at` |
 
