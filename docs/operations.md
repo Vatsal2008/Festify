@@ -26,6 +26,11 @@ Merging to `main` deploys (Render and Vercel). Do these first, in order.
 4. **Scheduled jobs:** see *Event expiry and retention purge* below.
 5. **Super admins sign in again** after the deploy: tokens issued before
    it carry no step-up claim and are refused by the super-admin APIs.
+6. **Razorpay webhook secret.** `POST /webhooks/razorpay` now answers 503
+   while `RAZORPAY_WEBHOOK_SECRET` is empty (an empty key let anyone sign a
+   fake `payment.captured`). If the webhook is registered in the Razorpay
+   dashboard, set the same secret on Render. Checkout does not depend on
+   it: the browser confirms payment through `verify-payment` first.
 
 ## Migrations to run
 
