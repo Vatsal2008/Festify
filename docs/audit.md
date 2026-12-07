@@ -129,8 +129,8 @@ Ordered by severity. "Route" is backend unless marked FE.
 | A9 | Gate controls (`/events/{id}/gate/*`) | `ticket_checker` can open/close the gate and reveal QR codes; per the new role table Security is scanner-only. | **Fixed** — open/close/reveal need `checkin.assist`+`events.edit` (Owner/Manager); scanning needs `scanner.use`. |
 | A10 | `GET /org-groups/{id}/payouts` | Any `manager` sees payouts; new table restricts to Owner. | **Fixed** (`payouts.view`). |
 | A11 | `GET /health/config` | Returns the personal ngrok relay URL (default hardcoded in `config.py`). | **Fixed** — reports configured/not configured only; default is `""`. |
-| A12 | Global exception handler (`main.py`) | Returns `"{ExceptionType}: {message}"` to the client, which can include database error text. | **Noted** — useful to the owner for debugging on Render; recommend replacing with a request id once logs are centralised. |
-| A13 | `GET /health/egress` | Unauthenticated; each call opens six sockets with 20 s timeouts — cheap way to tie up workers. | **Noted** — README documents it as intentionally public; now rate-limited per IP. |
+| A12 | Global exception handler (`main.py`) | Returns `"{ExceptionType}: {message}"` to the client, which can include database error text. | **Fixed** — the client gets a reference id; the exception text goes to the server log under that id. |
+| A13 | `GET /health/egress` | Unauthenticated; each call opens six sockets with 20 s timeouts — cheap way to tie up workers. | **Fixed** — kept public (README documents it as such) and limited to 6 calls a minute per IP. |
 | A14 | Super-admin JWTs | 8 h token, but the marker was per user and not tied to the token, so a second device's login silently "verified" any other token for that user. | **Fixed** (A1). One active super-admin session per account; a new login ends the previous one. |
 | FE1 | `/admin/*` | Guarded only by "signed in"; the API enforces scope. Acceptable (backend is the gate). | Noted |
 | FE2 | `/super/*` | `SuperAdminGate` trusted `/auth/super-admin/status`, which reported `verified` off the per-user marker. | **Fixed** with A1. |
