@@ -80,4 +80,6 @@ def serialize_event(
         "sales_close_at": event.get("sales_close_at"),
         "edit_lock_at": event.get("edit_lock_at"),
         "youtube_video_id": event.get("youtube_video_id"),
+        # Only on single-event reads; list reads leave the column out.
+        "refund_policy": event.get("refund_policy"),
     }

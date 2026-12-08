@@ -5,12 +5,15 @@
 // attendee mode, and a paper rail that lists only what this member's role
 // can use. Mobile gets the same nav as a scrollable row of tabs instead
 // of a rail.
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { orgNav, ROLE_LABELS, useMyOrgs, useOrgAccess, useWorkspacePrefs } from '@/lib/workspace';
 import { Skeleton } from '@/components/primitives/Primitives';
 import Button from '@/components/primitives/Button';
+import Modal from '@/components/primitives/Modal';
+import { LogOutIcon } from '@/components/icons/Icons';
 import './org-shell.css';
 
 function OrgPicker({ orgId }) {
@@ -51,9 +54,20 @@ export function NeedsCapability({ what = 'this page' }) {
 }
 
 export default function OrgShell({ orgId, children }) {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const { org, can, isLoading, isError, refetch } = useOrgAccess(orgId);
   const { set } = useWorkspacePrefs();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+
+  // Asks first: it sits beside "Attendee view", one slip away. The cache
+  // goes too, so the next person on this device sees none of this org.
+  const signOut = () => {
+    logout();
+    qc.clear();
+    navigate('/');
+  };
 
   // Entering the workspace is choosing organizer mode, for this org.
   useEffect(() => {
@@ -98,7 +112,32 @@ export default function OrgShell({ orgId, children }) {
         >
           Attendee view
         </Link>
+        <button
+          type="button"
+          className="org-shell__signout"
+          onClick={() => setConfirmSignOut(true)}
+          aria-label="Sign out"
+          title="Sign out"
+        >
+          <LogOutIcon size={18} aria-hidden="true" />
+          <span className="org-shell__signout-label" aria-hidden="true">Sign out</span>
+        </button>
       </header>
+
+      <Modal
+        isOpen={confirmSignOut}
+        onClose={() => setConfirmSignOut(false)}
+        title="Sign out?"
+        size="sm"
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setConfirmSignOut(false)}>Stay signed in</Button>
+            <Button variant="danger" onClick={signOut}>Sign out</Button>
+          </>
+        )}
+      >
+        <p>You&apos;ll need to sign in again to get back to this workspace.</p>
+      </Modal>
 
       {org && (
         <nav className="org-shell__nav" aria-label="Organizer">

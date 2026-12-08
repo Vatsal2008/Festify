@@ -11,6 +11,7 @@ from app.core.supabase_client import get_supabase
 from app.deps import get_current_user, get_current_user_optional
 from app.routers.media import BUCKET as MEDIA_BUCKET
 from app.schemas import EventCreate, TicketTierCreate
+from app.services import refund_policy
 from app.serializers import serialize_event, serialize_tier
 
 router = APIRouter(prefix="/events", tags=["events"])
@@ -189,6 +190,7 @@ def create_event(body: EventCreate, current_user: dict = Depends(get_current_use
             status_code=422,
             detail=f"status must be one of: {', '.join(sorted(allowed_status))}",
         )
+    policy = refund_policy.resolve(supabase, body.refund_policy)
 
     inserted = (
         supabase.table("events")
@@ -205,12 +207,20 @@ def create_event(body: EventCreate, current_user: dict = Depends(get_current_use
                 "capacity": body.capacity,
                 "visibility": body.visibility,
                 "status": body.status,
+                "refund_policy": policy,
             }
         )
         .execute()
     )
     cache.invalidate()
     return _enrich_events(supabase, inserted.data, current_user)[0]
+
+
+@router.get("/refund-limits")
+def refund_limits():
+    """Caps on custom refund policies, for the event builder. Declared
+    before /{event_id} so the path is not read as an event id."""
+    return refund_policy.limits(get_supabase())
 
 
 PUBLIC_STATUSES = ["live", "early_access", "on_sale", "sold_out", "ongoing", "completed"]

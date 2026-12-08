@@ -253,19 +253,21 @@ export function OrgEventsListPage() {
       ) : events.length === 0 ? (
         <Empty title="No events yet">Create your first event to start selling tickets.</Empty>
       ) : (
-        <div className="ws-table-wrap">
-          <table className="ws-table">
+        // On phones the rows stack as cards (org-events-table in
+        // organizer.css): nobody scrolls a table sideways to find an event.
+        <div className="ws-table-wrap org-events-wrap">
+          <table className="ws-table org-events-table">
             <thead>
               <tr><th>Event</th><th>Starts</th><th>Status</th><th className="num">Sold</th><th><span className="visually-hidden">Actions</span></th></tr>
             </thead>
             <tbody>
               {events.map((e) => (
                 <tr key={e.id}>
-                  <td><strong>{e.title}</strong></td>
-                  <td>{when(startOf(e))}</td>
-                  <td>{e.state && <EventStateChip state={e.state} />}</td>
-                  <td className="num">{soldOf(e).toLocaleString('en-IN')}</td>
-                  <td>
+                  <td className="org-events-table__title"><strong>{e.title}</strong></td>
+                  <td data-label="Starts">{when(startOf(e))}</td>
+                  <td data-label="Status">{e.state && <EventStateChip state={e.state} />}</td>
+                  <td data-label="Sold" className="num">{soldOf(e).toLocaleString('en-IN')}</td>
+                  <td className="org-events-table__actions">
                     <div className="org-actions org-actions--end">
                       <Link className="btn btn--secondary btn--sm" to={`/org/${orgId}/events/${e.id}/manage`}>Manage</Link>
                       <Link className="btn btn--ghost btn--sm" to={`/org/${orgId}/gate?event=${e.id}`}>Gate</Link>

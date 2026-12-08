@@ -17,6 +17,7 @@ import { useAuth } from '@/lib/auth/AuthContext';
 import { useToast } from '@/store/uiStore';
 import { ZapIcon, HeartIcon, StarIcon } from '@/components/icons/Icons';
 import { format } from 'date-fns';
+import { policyOf, describeTiers, ORGANIZER_CANCEL_NOTE } from '@/lib/refundPolicy';
 import '@/pages/pages.css';
 
 // ── Display helpers (display only; nothing here is sent anywhere) ──
@@ -399,6 +400,15 @@ export default function EventDetailPage() {
                           </Button>
                         )}
                       </div>
+
+                      {/* The terms buyers buy under, next to the buy button. */}
+                      <section className="event-refund" aria-labelledby="refund-heading">
+                        <h2 id="refund-heading" className="event-refund__title">Refund policy</h2>
+                        <ul role="list">
+                          {describeTiers(policyOf(ev).tiers).map(line => <li key={line}>{line}</li>)}
+                          <li>{ORGANIZER_CANCEL_NOTE}</li>
+                        </ul>
+                      </section>
 
                       {ev.organizer && (
                         <div className="event-detail__organizer">

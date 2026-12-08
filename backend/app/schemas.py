@@ -7,6 +7,17 @@ class OrgGroupCreate(BaseModel):
     is_college_committee: bool = False
 
 
+class RefundTierIn(BaseModel):
+    hours_before: int
+    percent: int
+
+
+class RefundPolicyIn(BaseModel):
+    # A preset name (app/services/refund_policy.py) or "custom" with tiers.
+    preset: str = "standard"
+    tiers: list[RefundTierIn] | None = None
+
+
 class EventCreate(BaseModel):
     org_group_id: str
     title: str
@@ -20,6 +31,8 @@ class EventCreate(BaseModel):
     # Defaults to draft so a half-finished event is never public by
     # accident; the builder sends "on_sale" when the organizer publishes.
     status: str = "draft"
+    # Left out, the event gets the default policy.
+    refund_policy: RefundPolicyIn | None = None
 
 
 class TicketTierCreate(BaseModel):

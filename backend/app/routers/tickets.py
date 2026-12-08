@@ -1,12 +1,13 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 
 from app.authz import require_capability
 from app.core import qr_signing
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import TicketAssignCreate, TicketAssignmentRespond, TicketScanRequest
+from app.services import ticket_refunds
 from app.services.gate_scans import BLOCKED, QR_REASONS
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
@@ -54,6 +55,15 @@ def my_tickets(current_user: dict = Depends(get_current_user)):
     )
     scanned = {s["ticket_id"] for s in scans.data}
 
+    # What a cancelled ticket got back.
+    refunds = (
+        supabase.table("refunds")
+        .select("ticket_id, amount, percent, status")
+        .in_("ticket_id", [t["id"] for t in tickets.data])
+        .execute()
+    )
+    refund_by_ticket = {r["ticket_id"]: r for r in refunds.data}
+
     # Ticket background art, per event, chosen by the organiser. Fetched
     # for the whole wallet in one query rather than per ticket.
     from app.routers.media import BUCKET as MEDIA_BUCKET
@@ -88,9 +98,11 @@ def my_tickets(current_user: dict = Depends(get_current_user)):
         # code stays visible throughout so people can still identify
         # their own ticket.
         revealed = bool(ev.get("qr_revealed_at"))
+        refund = refund_by_ticket.get(t["id"])
         out.append({
             "id": t["id"],
-            "verify_code": t.get("verify_code") if revealed else None,
+            # A cancelled ticket shows no scannable code.
+            "verify_code": t.get("verify_code") if revealed and t.get("status") != "cancelled" else None,
             # Signed when shown, so every ticket -- including ones bought
             # before signing existed -- gets a code a gate can verify
             # offline. None when signing is not configured: the QR then
@@ -105,6 +117,10 @@ def my_tickets(current_user: dict = Depends(get_current_user)):
             "price_paid": float(t.get("price_paid") or 0),
             "created_at": t.get("created_at"),
             "order_id": t.get("order_id"),
+            "refund": (
+                {"amount": float(refund.get("amount") or 0), "percent": refund.get("percent"), "status": refund.get("status")}
+                if refund else None
+            ),
             "event": {
                 "id": ev.get("id"),
                 "title": ev.get("title"),
@@ -116,6 +132,7 @@ def my_tickets(current_user: dict = Depends(get_current_user)):
                 "qr_revealed_at": ev.get("qr_revealed_at"),
                 "gate_opened_at": ev.get("gate_opened_at"),
                 "ticket_bg": ticket_bg_by_event.get(ev.get("id")),
+                "refund_policy": ev.get("refund_policy"),
             },
             "tier": {
                 "id": tier.get("id"),
@@ -154,9 +171,22 @@ def get_ticket(ticket_id: str, current_user: dict = Depends(get_current_user)):
     code = ticket.get("verify_code") or ""
     return {
         **ticket,
-        "verify_code": code if is_holder and ev.get("qr_revealed_at") else None,
+        "verify_code": code if is_holder and ev.get("qr_revealed_at") and ticket.get("status") != "cancelled" else None,
         "booking_code": code[:8].upper(),
     }
+
+
+@router.get("/{ticket_id}/cancel-quote")
+def cancel_quote(ticket_id: str, current_user: dict = Depends(get_current_user)):
+    """What cancelling this ticket now would refund, or why it can't be cancelled."""
+    return ticket_refunds.quote(get_supabase(), ticket_id, current_user)
+
+
+@router.post("/{ticket_id}/cancel")
+def cancel_ticket(ticket_id: str, body: dict = Body(default={}), current_user: dict = Depends(get_current_user)):
+    """Cancel the buyer's own ticket and refund it under the event's policy.
+    expected_amount, when sent, is the refund the buyer saw and confirmed."""
+    return ticket_refunds.cancel(get_supabase(), ticket_id, current_user, (body or {}).get("expected_amount"))
 
 
 @router.post("/scan")
@@ -330,9 +360,17 @@ def respond_to_assignment(
     now = datetime.now(timezone.utc).isoformat()
 
     if body.accept:
-        supabase.table("tickets").update({"owner_id": current_user["id"]}).eq(
-            "id", assignment["ticket_id"]
-        ).execute()
+        # Only a ticket still valid moves: one cancelled (or frozen by a
+        # theft report) while the offer was open stays where it is.
+        moved = (
+            supabase.table("tickets").update({"owner_id": current_user["id"]})
+            .eq("id", assignment["ticket_id"]).eq("status", "issued").execute().data
+        )
+        if not moved:
+            supabase.table("ticket_assignments").update({"status": "revoked", "responded_at": now}).eq(
+                "id", assignment_id
+            ).execute()
+            raise HTTPException(status_code=409, detail="This ticket is no longer available.")
         new_status = "accepted"
     else:
         # The DB's status CHECK constraint (§9/§31) has no literal "declined"

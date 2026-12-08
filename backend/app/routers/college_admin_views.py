@@ -256,7 +256,35 @@ def college_analytics(
             .data
         ) or []
 
-    revenue = sum(float(t.get("price_paid") or 0) for t in tickets)
+    # A cancelled ticket is not sold, but what was not refunded on it is
+    # still revenue (same as the organizer's Sales).
+    kept = []
+    if event_ids:
+        cancelled = (
+            supabase.table("tickets")
+            .select("id, event_id, price_paid, created_at")
+            .in_("event_id", event_ids)
+            .eq("status", "cancelled")
+            .execute()
+            .data
+        ) or []
+        if cancelled:
+            refunds = (
+                supabase.table("refunds")
+                .select("ticket_id, amount")
+                .in_("ticket_id", [t["id"] for t in cancelled])
+                .in_("status", ["pending", "processed"])
+                .execute()
+                .data
+            ) or []
+            back = {r["ticket_id"]: float(r.get("amount") or 0) for r in refunds}
+            kept = [
+                {**t, "price_paid": float(t.get("price_paid") or 0) - back.get(t["id"], 0.0)}
+                for t in cancelled
+            ]
+    money = tickets + kept
+
+    revenue = sum(float(t.get("price_paid") or 0) for t in money)
     org_ids = {e["org_group_id"] for e in events if e.get("org_group_id")}
 
     # Monthly buckets, oldest first, with every month present even when
@@ -277,8 +305,11 @@ def college_analytics(
     for t in tickets:
         key = str(t.get("created_at") or "")[:7]
         if key:
-            rev_by_month[key] += float(t.get("price_paid") or 0)
             tix_by_month[key] += 1
+    for t in money:
+        key = str(t.get("created_at") or "")[:7]
+        if key:
+            rev_by_month[key] += float(t.get("price_paid") or 0)
 
     monthly = [
         {"month": label, "key": key,
@@ -313,7 +344,7 @@ def college_analytics(
                 "title": e["title"],
                 "tickets": sum(1 for t in tickets if t["event_id"] == e["id"]),
                 "revenue": round(sum(float(t.get("price_paid") or 0)
-                                     for t in tickets if t["event_id"] == e["id"]), 2),
+                                     for t in money if t["event_id"] == e["id"]), 2),
             }
             for e in events
         ),

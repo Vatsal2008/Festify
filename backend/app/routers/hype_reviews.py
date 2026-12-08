@@ -52,6 +52,8 @@ def create_review(event_id: str, body: ReviewCreate, current_user: dict = Depend
         .select("id")
         .eq("event_id", event_id)
         .eq("owner_id", current_user["id"])
+        # Not a ticket given back, or replaced after a theft.
+        .in_("status", ["issued", "scanned", "used", "expired", "theft_reported"])
         .execute()
     )
     if not ticket_result.data:

@@ -5,6 +5,7 @@ from app.core.config import settings
 from app.core.razorpay_client import get_razorpay
 from app.core.supabase_client import get_supabase
 from app.routers.orders import _issue_tickets_for_order
+from app.services import ticket_refunds
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
@@ -45,5 +46,9 @@ async def razorpay_webhook(request: Request):
             # safely no-ops if verify-payment already handled it (or vice
             # versa).
             _issue_tickets_for_order(supabase, order_result.data[0], razorpay_payment_id)
+
+    elif event in ("refund.processed", "refund.failed"):
+        # Settles refunds started by a buyer cancelling a ticket.
+        ticket_refunds.settle_from_webhook(get_supabase(), event, payload["payload"]["refund"]["entity"])
 
     return {"status": "ok"}

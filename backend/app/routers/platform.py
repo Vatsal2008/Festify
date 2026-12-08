@@ -439,6 +439,20 @@ def platform_stats(
     except Exception:
         logger.exception("platform stats: revenue failed")
         paid = []
+    try:
+        # Money handed back on cancelled tickets is not revenue.
+        refunded = (
+            supabase.table("refunds")
+            .select("amount")
+            .in_("status", ["pending", "processed"])
+            .gte("created_at", since)
+            .execute()
+            .data
+            or []
+        )
+        revenue -= round(sum(float(r.get("amount") or 0) for r in refunded))
+    except Exception:
+        logger.exception("platform stats: refunds failed")
 
     revenue_buckets: dict[str, int] = {}
     for order in paid:

@@ -18,10 +18,30 @@ import {
   ArrowRightIcon, ArrowLeftIcon, BarChartIcon
 } from '@/components/icons/Icons';
 import { format } from 'date-fns';
+import {
+  PRESETS, DEFAULT_PRESET, POLICY_OPTIONS, ORGANIZER_CANCEL_NOTE, describeTiers,
+} from '@/lib/refundPolicy';
 import '@/pages/pages.css';
 
 // ── Event Builder ─────────────────────────────────────────────────
 const CATEGORIES = ['Hackathon','Cultural','Music','Sports','Talk','Workshop','Party','Comedy','Theatre'];
+
+// Custom refund windows as typed: an amount in days or hours, and a percent.
+const CUSTOM_START = [
+  { amount: 7, unit: 'days', percent: 100 },
+  { amount: 3, unit: 'days', percent: 75 },
+  { amount: 1, unit: 'days', percent: 50 },
+];
+const rowsToTiers = (rows) => rows.map(r => ({
+  hours_before: Math.round((Number(r.amount) || 0) * (r.unit === 'days' ? 24 : 1)),
+  percent: Math.round(Number(r.percent) || 0),
+}));
+
+/** The admin's limits on custom refund policies (server fills defaults). */
+function useRefundLimits() {
+  const { data } = useQuery({ queryKey: ['refund-limits'], queryFn: eventsApi.refundLimits, staleTime: 300_000 });
+  return { maxTiers: data?.max_tiers ?? 4, floor: data?.floor_pct ?? 0 };
+}
 
 export function EventBuilderPage() {
   const { orgId } = useParams();
@@ -35,7 +55,15 @@ export function EventBuilderPage() {
     title: '', category: 'Hackathon', venue: '', start_date: '', end_date: '',
     capacity: '', description: '', visibility: 'public', waitlist: true,
     tiers: [{ name: 'General', type: 'general', price: 0, quantity: 100 }],
+    // Left as is, the event gets the default policy.
+    refund_preset: DEFAULT_PRESET,
+    refund_rows: CUSTOM_START,
   });
+  const { maxTiers, floor } = useRefundLimits();
+  const isCustom = form.refund_preset === 'custom';
+  const refundTiers = isCustom ? rowsToTiers(form.refund_rows) : PRESETS[form.refund_preset];
+  const refundLabel = POLICY_OPTIONS.find(o => o.value === form.refund_preset)?.label;
+  const setRow = (i, field, val) => update('refund_rows', form.refund_rows.map((r, j) => (j === i ? { ...r, [field]: val } : r)));
 
   const update = (field, val) => setForm(f => ({ ...f, [field]: val }));
 
@@ -54,6 +82,9 @@ export function EventBuilderPage() {
       if (totalCapacity && allocated > totalCapacity) {
         throw new Error(`Tiers allocate ${allocated} tickets but capacity is ${totalCapacity}.`);
       }
+      if (isCustom && refundTiers.some(t => t.percent < 1 || t.percent > 100)) {
+        throw new Error('Each refund window must give back between 1% and 100%.');
+      }
 
       const event = await eventsApi.create({
         org_group_id: orgId,
@@ -68,6 +99,10 @@ export function EventBuilderPage() {
         capacity: form.capacity ? Number(form.capacity) : null,
         visibility: form.visibility,
         status: 'on_sale',
+        // The server checks custom windows against the admin's limits.
+        refund_policy: isCustom
+          ? { preset: 'custom', tiers: refundTiers }
+          : { preset: form.refund_preset },
       });
 
       // Tiers are a separate resource, so an event with none would be
@@ -267,6 +302,84 @@ export function EventBuilderPage() {
                 Add Tier
               </Button>
             </div>
+
+            {/* Refund policy: Standard unless the organizer picks another. */}
+            <fieldset className="builder-refund">
+              <legend className="org-section-title">Refund policy</legend>
+              <p className="builder-refund__sub">Buyers see this before they pay. Leave it on Standard if you&apos;re not sure.</p>
+              <div className="builder-refund__options">
+                {POLICY_OPTIONS.map(o => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    className="builder-policy"
+                    aria-pressed={form.refund_preset === o.value}
+                    onClick={() => update('refund_preset', o.value)}
+                  >
+                    <span className="builder-policy__label">
+                      {o.label}{o.value === DEFAULT_PRESET && <span className="builder-policy__tag">Default</span>}
+                    </span>
+                    <span className="builder-policy__blurb">{o.blurb}</span>
+                  </button>
+                ))}
+              </div>
+
+              {isCustom && (
+                <div className="builder-refund__custom">
+                  {form.refund_rows.map((r, i) => (
+                    <div key={i} className="builder-refund__row">
+                      <label className="input-wrapper">
+                        <span className="input-label">Cancelled at least</span>
+                        <input type="number" min="0" className="input-field tnum" value={r.amount} onChange={e => setRow(i, 'amount', e.target.value)} />
+                      </label>
+                      <label className="input-wrapper">
+                        <span className="input-label"><span className="visually-hidden">Unit</span>&nbsp;</span>
+                        <select className="select-field" value={r.unit} onChange={e => setRow(i, 'unit', e.target.value)}>
+                          <option value="days">days before</option>
+                          <option value="hours">hours before</option>
+                        </select>
+                      </label>
+                      <label className="input-wrapper">
+                        <span className="input-label">Refund (%)</span>
+                        <input type="number" min={Math.max(1, floor)} max="100" className="input-field tnum" value={r.percent} onChange={e => setRow(i, 'percent', e.target.value)} />
+                      </label>
+                      {form.refund_rows.length > 1 && (
+                        <button
+                          type="button"
+                          className="tier-remove builder-refund__remove"
+                          onClick={() => update('refund_rows', form.refund_rows.filter((_, j) => j !== i))}
+                          aria-label={`Remove refund window ${i + 1}`}
+                        >
+                          <XIcon size={14} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <div className="builder-refund__foot">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<PlusIcon size={16} />}
+                      isDisabled={form.refund_rows.length >= maxTiers}
+                      onClick={() => update('refund_rows', [...form.refund_rows, { amount: 0, unit: 'hours', percent: Math.max(floor, 25) }])}
+                    >
+                      Add window
+                    </Button>
+                    <span className="input-hint">
+                      Up to {maxTiers} windows{floor > 0 ? `, each refunding at least ${floor}%` : ''}.
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="builder-refund__preview" aria-live="polite">
+                <p className="builder-refund__preview-title">What buyers will see</p>
+                <ul role="list">
+                  {describeTiers(refundTiers).map(line => <li key={line}>{line}</li>)}
+                  <li>{ORGANIZER_CANCEL_NOTE}</li>
+                </ul>
+              </div>
+            </fieldset>
           </div>
         )}
 
@@ -281,6 +394,7 @@ export function EventBuilderPage() {
                   ['Starts', form.start_date ? format(new Date(form.start_date), 'EEE d MMM yyyy, h:mm a') : '—'],
                   ['Capacity', form.capacity ? Number(form.capacity).toLocaleString('en-IN') : '—'],
                   ['Ticket Tiers', form.tiers.map(t => `${t.name} (₹${Number(t.price || 0).toLocaleString('en-IN')})`).join(', ')],
+                  ['Refund Policy', `${refundLabel}: ${describeTiers(refundTiers).join(' · ')}`],
                 ].map(([label, val]) => (
                   <Fragment key={label}>
                     <dt>{label}</dt>
