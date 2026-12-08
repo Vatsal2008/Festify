@@ -44,6 +44,11 @@ def fingerprint(supabase, user_id: str) -> str:
         supabase.table("ticket_scans").select("ticket_id, day_number").in_("ticket_id", ids).execute().data
         if ids else []
     ) or []
+    # A refund settling (Razorpay webhook) changes no ticket status.
+    refunds = (
+        supabase.table("refunds").select("ticket_id, status").in_("ticket_id", ids).execute().data
+        if ids else []
+    ) or []
     events = (
         supabase.table("events").select("id, status, qr_revealed_at, gate_opened_at").in_("id", event_ids).execute().data
         if event_ids else []
@@ -51,6 +56,7 @@ def fingerprint(supabase, user_id: str) -> str:
     state = {
         "tickets": sorted((t["id"], t.get("status")) for t in tickets),
         "scans": sorted((s["ticket_id"], s.get("day_number") or 1) for s in scans),
+        "refunds": sorted((r["ticket_id"], r.get("status")) for r in refunds),
         "events": sorted(
             (e["id"], e.get("status"), bool(e.get("qr_revealed_at")), bool(e.get("gate_opened_at"))) for e in events
         ),

@@ -347,6 +347,19 @@ def get_org_sales(org_group_id: str, current_user: dict = Depends(org_capability
         agg = by_event.setdefault(o["event_id"], {"tickets": 0, "revenue": 0.0})
         agg["tickets"] += int(o.get("quantity") or 0)
         agg["revenue"] += float(o.get("total_amount") or 0)
+    # A cancelled ticket is no longer sold, and its refund is not revenue.
+    refunds = (
+        supabase.table("refunds")
+        .select("event_id, amount, status")
+        .in_("event_id", [e["id"] for e in events])
+        .execute()
+        .data
+    ) or []
+    for r in refunds:
+        agg = by_event.setdefault(r["event_id"], {"tickets": 0, "revenue": 0.0})
+        agg["tickets"] -= 1
+        if r.get("status") in ("pending", "processed"):
+            agg["revenue"] -= float(r.get("amount") or 0)
 
     rows = [{**e, **by_event.get(e["id"], {"tickets": 0, "revenue": 0.0})} for e in events]
     return {

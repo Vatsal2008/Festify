@@ -68,6 +68,42 @@
 .org-cell-end { text-align: right; }
 .ws-table td.org-table-empty { padding: var(--space-2xl) var(--space-lg); text-align: center; color: var(--text-on-paper-2); }
 
+/* Events list: a table from tablet up; on phones each row is a card. */
+@media (max-width: 640px) {
+  .ws-table-wrap.org-events-wrap { border: 0; background: none; overflow: visible; }
+  .org-events-table,
+  .org-events-table tbody,
+  .org-events-table tr,
+  .org-events-table td { display: block; }
+  .org-events-table { min-width: 0; }
+  .org-events-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .org-events-table tbody { display: grid; gap: var(--space-md); }
+  .org-events-table tr {
+    padding: var(--space-md) var(--space-lg);
+    border: 1px solid var(--paper-line);
+    border-radius: 14px;
+    background: var(--paper-raised);
+  }
+  .ws-table.org-events-table td { padding: 6px 0; border: 0; text-align: left; }
+  .org-events-table td[data-label] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-md);
+  }
+  .org-events-table td[data-label]::before {
+    content: attr(data-label);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--text-on-paper-2);
+  }
+  .org-events-table__title { font-size: 16px; overflow-wrap: anywhere; }
+  .ws-table.org-events-table td.org-events-table__actions { padding-top: var(--space-md); }
+  .org-events-table__actions .org-actions { justify-content: flex-start; }
+}
+
 /* Sales: a fill bar per event and a total row under the table. */
 .ws-table .org-fill { min-width: 140px; }
 .org-fill .tier-budget__bar,
@@ -350,6 +386,79 @@
   border-radius: 12px;
   background: var(--color-canvas);
 }
+
+/* Refund policy picker (Tickets step) */
+.builder-refund {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  margin: var(--space-lg) 0 0;
+  padding: var(--space-lg) 0 0;
+  border: 0;
+  border-top: 1px solid var(--paper-line);
+}
+.builder-refund__sub { margin: 0; font-size: 14px; color: var(--text-on-paper-2); }
+.builder-refund__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--space-sm);
+}
+.builder-policy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 44px;
+  padding: 12px 14px;
+  text-align: left;
+  border-radius: 10px;
+  border: 1.5px solid var(--text-on-paper-3);
+  background: var(--paper-raised);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  cursor: pointer;
+}
+.builder-policy:hover { background: var(--paper-sunk); }
+.builder-policy[aria-pressed="true"] {
+  background: var(--color-ink);
+  border-color: var(--color-ink);
+  color: var(--text-on-ink);
+}
+.builder-policy__label { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
+.builder-policy__tag {
+  padding: 2px 7px;
+  border-radius: 100px;
+  background: var(--color-accent);
+  color: var(--text-on-ink);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.builder-policy__blurb { font-size: 13px; line-height: 1.4; opacity: .8; }
+.builder-refund__custom { display: flex; flex-direction: column; gap: var(--space-sm); }
+.builder-refund__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr) 44px;
+  gap: var(--space-sm);
+  align-items: end;
+}
+.builder-refund__remove { min-height: 44px; justify-content: center; }
+.builder-refund__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); }
+.builder-refund__preview {
+  padding: var(--space-md) var(--space-lg);
+  border-radius: 12px;
+  background: var(--color-canvas);
+  border: 1px solid var(--paper-line);
+}
+.builder-refund__preview-title {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--text-on-paper-2);
+}
+.builder-refund__preview ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.6; }
 
 .builder-review { padding: 20px; }
 .builder-review__title {

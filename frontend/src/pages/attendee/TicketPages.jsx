@@ -11,7 +11,7 @@ import Modal from '@/components/primitives/Modal';
 import QueryBoundary from '@/components/primitives/QueryBoundary';
 import { useAuth } from '@/lib/auth/AuthContext';
 import api, { apiError } from '@/lib/api/client';
-import { theftApi, ordersApi } from '@/lib/api/endpoints';
+import { theftApi, ordersApi, ticketsApi } from '@/lib/api/endpoints';
 import { queryKeys } from '@/constants/queryKeys';
 import { useWalletLive } from '@/lib/walletLive';
 import { useToast } from '@/store/uiStore';
@@ -24,7 +24,24 @@ const TABS = ['Active', 'Used', 'All'];
 const BANDS = ['music', 'hackathon', 'sports', 'cultural', 'party', 'talk', 'comedy', 'theatre', 'workshop'];
 
 // Same words and stamps the wallet stubs use.
-const TICKET_STAMPS = { used: ['Used', 'stamp--used'], scanned: ['Scanned', ''], revoked: ['Replaced', 'stamp--replaced'] };
+const TICKET_STAMPS = {
+  used: ['Used', 'stamp--used'], scanned: ['Scanned', ''], revoked: ['Replaced', 'stamp--replaced'],
+  cancelled: ['Cancelled', 'stamp--replaced'],
+};
+
+const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+/** One line on what a cancelled ticket got back. */
+function refundLine(refund) {
+  if (!refund) return null;
+  const amount = rupees(refund.amount);
+  switch (refund.status) {
+    case 'processed': return `${amount} refunded (${refund.percent}%). Banks usually take 5–7 working days to show it.`;
+    case 'pending': return `Refund of ${amount} (${refund.percent}%) is on its way to the payment you used.`;
+    case 'failed': return `Your refund of ${amount} didn't go through. Our team has been told and will sort it out.`;
+    default: return 'No refund was due for this ticket.';
+  }
+}
 
 /** The stub's big day numeral, or null when there is no usable date. */
 function dayNumeral(value) {
@@ -137,6 +154,7 @@ export function TicketDetailPage() {
   const toast = useToast();
   const { user } = useAuth();
   const [showTheftModal, setShowTheftModal] = useState(false);
+  const [showCancelModal, setShowCancelModal] = useState(false);
 
   // The wallet list already carries everything this page shows, so read
   // the ticket out of that cached response rather than adding a
@@ -154,6 +172,39 @@ export function TicketDetailPage() {
   });
 
   const ticket = (ticketsQuery.data ?? []).find(t => t.id === id);
+
+  // The server decides: who may cancel, and what the policy gives back now.
+  const quoteQuery = useQuery({
+    queryKey: ['tickets', 'cancel-quote', id],
+    queryFn: () => ticketsApi.cancelQuote(id),
+    enabled: ticket?.status === 'issued',
+    staleTime: 0,
+  });
+  const quote = quoteQuery.data;
+
+  const cancelMutation = useMutation({
+    mutationFn: () => ticketsApi.cancel(id, quote?.amount),
+    onSuccess: (res) => {
+      setShowCancelModal(false);
+      qc.invalidateQueries({ queryKey: queryKeys.tickets.wallet(user?.id) });
+      qc.invalidateQueries({ queryKey: ['tickets', 'cancel-quote', id] });
+      toast.success(res.refund?.amount > 0
+        ? `Ticket cancelled. ${rupees(res.refund.amount)} is on its way back to you.`
+        : 'Ticket cancelled.');
+    },
+    // Stays open: if the refund changed, the new figure shows here to
+    // confirm again.
+    onError: (e) => {
+      qc.invalidateQueries({ queryKey: queryKeys.tickets.wallet(user?.id) });
+      quoteQuery.refetch();
+      toast.error(apiError(e));
+    },
+  });
+
+  const openCancel = () => {
+    quoteQuery.refetch();  // the refund window may have moved on
+    setShowCancelModal(true);
+  };
 
   const theftMutation = useMutation({
     mutationFn: () => theftApi.file(id),
@@ -260,13 +311,29 @@ export function TicketDetailPage() {
                       {ticket.status === 'issued' && (
                         <div className="ticket-actions">
                           <p className="label-tracked ticket-actions__label">Actions</p>
+                          {quote?.can_cancel && (
+                            <Button variant="secondary" onClick={openCancel}>
+                              Cancel ticket
+                            </Button>
+                          )}
                           <Button variant="danger" onClick={() => setShowTheftModal(true)}>
                             Report stolen ticket
                           </Button>
+                          {quote && !quote.can_cancel && (
+                            <p className="ticket-actions__note">{quote.reason}</p>
+                          )}
+                        </div>
+                      )}
+
+                      {ticket.status === 'cancelled' && (
+                        <div className={`ticket-refund ${ticket.refund?.status === 'failed' ? 'ticket-refund--bad' : ''}`} role="status">
+                          <p className="label-tracked ticket-refund__label">Refund</p>
+                          <p>{refundLine(ticket.refund) ?? 'This ticket was cancelled.'}</p>
                         </div>
                       )}
                     </div>
 
+                    {ticket.status !== 'cancelled' && (
                     <div className="ticket-detail__qr">
                       <h2 className="label-tracked ticket-detail__qr-label">Your QR code</h2>
                       <QRDisplay ticket={ticket} />
@@ -280,6 +347,7 @@ export function TicketDetailPage() {
                         </p>
                       )}
                     </div>
+                    )}
                   </div>
 
                   {/* Only meaningful when there is more than one ticket for
@@ -292,6 +360,60 @@ export function TicketDetailPage() {
                       ).length}
                     />
                   </div>
+
+                  <Modal
+                    isOpen={showCancelModal}
+                    onClose={() => setShowCancelModal(false)}
+                    title="Cancel this ticket?"
+                    footer={
+                      <>
+                        <Button variant="ghost" onClick={() => setShowCancelModal(false)}>Keep ticket</Button>
+                        <Button
+                          variant="danger"
+                          onClick={() => cancelMutation.mutate()}
+                          isLoading={cancelMutation.isPending}
+                          isDisabled={!quote?.can_cancel || quoteQuery.isFetching}
+                        >
+                          Cancel ticket
+                        </Button>
+                      </>
+                    }
+                  >
+                    <div className="cancel-modal__body">
+                      {quoteQuery.isFetching && !quote ? (
+                        <p className="type-body-md">Working out your refund…</p>
+                      ) : !quote?.can_cancel ? (
+                        <p className="type-body-md">{quote?.reason ?? 'This ticket can no longer be cancelled.'}</p>
+                      ) : quote.amount > 0 ? (
+                        <>
+                          <p className="cancel-modal__amount">
+                            You&apos;ll get <strong className="tnum">{rupees(quote.amount)}</strong> back
+                            <span className="cancel-modal__pct"> ({quote.percent}% of {rupees(quote.price_paid)})</span>
+                          </p>
+                          <p className="type-body-md">
+                            It goes back to the payment you used. Banks usually take 5–7 working days to show it.
+                          </p>
+                        </>
+                      ) : quote.zero_reason !== 'free' ? (
+                        <div className="cancel-modal__warn">
+                          <AlertTriangleIcon size={20} aria-hidden="true" />
+                          <p className="type-body-md">
+                            <strong>You won&apos;t get any money back.</strong>{' '}
+                            {quote.zero_reason === 'no_refunds'
+                              ? 'This event doesn’t give refunds.'
+                              : quote.zero_reason === 'already_refunded'
+                                ? 'This order has already been refunded in full.'
+                                : 'It’s too close to the event for a refund under its policy.'}
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="type-body-md">This is a free ticket, so there&apos;s nothing to refund.</p>
+                      )}
+                      {quote?.can_cancel && (
+                        <p className="cancel-modal__fine">Your seat goes back on sale. This can&apos;t be undone.</p>
+                      )}
+                    </div>
+                  </Modal>
 
                   <Modal
                     isOpen={showTheftModal}

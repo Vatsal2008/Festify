@@ -863,10 +863,9 @@ Renders TealBand with:
 
 ```
 [TealBand — HERO]
-  - Festify wordmark + tagline (type-display-xl, canvas text)
-  - Search bar (search-input component) as primary CTA
-  - Category filter pills (pill radius, chartreuse on active)
-  - "DISCOVER EVENTS NEAR YOU" label-mono below search
+  - Intro on first load (HomeIntro.jsx): wordmark pops, flies to the header, headline types
+  - "N FESTS ON SALE RIGHT NOW" eyebrow, headline, one-line subline
+  - No search bar or category pills here: search lives in the nav (/search)
 
 [CanvasBand — TRENDING]
   - "TRENDING NOW" label-mono heading

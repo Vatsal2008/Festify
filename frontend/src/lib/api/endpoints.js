@@ -21,6 +21,8 @@ export const eventsApi = {
   create: (body) => api.post('/events', body).then(r => r.data),
   tiers: (id) => api.get(`/events/${id}/tiers`).then(r => r.data),
   createTier: (id, body) => api.post(`/events/${id}/tiers`, body).then(r => r.data),
+  // Caps on custom refund policies: { max_tiers, floor_pct }.
+  refundLimits: () => api.get('/events/refund-limits').then(r => r.data),
 
   toggleHype: (id) => api.post(`/events/${id}/hype`).then(r => r.data),
   hypeCount: (id) => api.get(`/events/${id}/hype`).then(r => r.data),
@@ -111,6 +113,10 @@ export const ordersApi = {
 export const ticketsApi = {
   get: (id) => api.get(`/tickets/${id}`).then(r => r.data),
   scan: (body) => api.post('/tickets/scan', body).then(r => r.data),
+  // What cancelling would refund now: { can_cancel, reason, percent, amount }.
+  cancelQuote: (id) => api.get(`/tickets/${id}/cancel-quote`).then(r => r.data),
+  // expected_amount: the refund the buyer confirmed; the server refuses if it has changed.
+  cancel: (id, expectedAmount) => api.post(`/tickets/${id}/cancel`, { expected_amount: expectedAmount }).then(r => r.data),
   assign: (ticketId, body) => api.post(`/tickets/${ticketId}/assign`, body).then(r => r.data),
   respondToAssignment: (assignmentId, accept) =>
     api.post(`/tickets/assignments/${assignmentId}/respond`, { accept }).then(r => r.data),

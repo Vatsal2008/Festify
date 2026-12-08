@@ -183,6 +183,10 @@ def holds_for(supabase, event: dict, scope: dict) -> list[str]:
         reasons.append("open support ticket")
     if any(o.get("status") in OPEN_REFUND_ORDER_STATUSES for o in scope["_orders"]):
         reasons.append("open refund or dispute")
+    refunds = supabase.table("refunds").select("status").eq("event_id", event["id"]).execute().data or []
+    # A failed refund holds through the support ticket it opened.
+    if any(r.get("status") == "pending" for r in refunds):
+        reasons.append("ticket refund not settled")
     return reasons
 
 
@@ -190,6 +194,10 @@ def archive_row(supabase, event: dict, scope: dict) -> dict:
     sold = [t for t in scope["_tickets"] if t["status"] not in NOT_SOLD]
     scanned = {s["ticket_id"] for s in _ids(supabase, "ticket_scans", "ticket_id", scope["tickets"], "ticket_id")}
     paid = [o for o in scope["_orders"] if o.get("status") == "paid"]
+    refunded = (
+        supabase.table("refunds").select("amount").eq("event_id", event["id"])
+        .in_("status", ["pending", "processed"]).execute().data
+    ) or []
     tiers = supabase.table("ticket_tiers").select("id, name, price").eq("event_id", event["id"]).execute().data or []
     reviews = supabase.table("event_reviews").select("rating").eq("event_id", event["id"]).execute().data or []
     ratings = [r["rating"] for r in reviews if r.get("rating") is not None]
@@ -204,7 +212,10 @@ def archive_row(supabase, event: dict, scope: dict) -> dict:
         "tickets_sold": len(sold),
         "tickets_checked_in": len(scanned),
         "orders_paid": len(paid),
-        "gross_revenue": float(sum(float(o.get("total_amount") or 0) for o in paid)),
+        "gross_revenue": float(
+            sum(float(o.get("total_amount") or 0) for o in paid)
+            - sum(float(r.get("amount") or 0) for r in refunded)
+        ),
         "tiers": [
             {"name": t["name"], "price": float(t.get("price") or 0),
              "sold": sum(1 for s in sold if s.get("ticket_tier_id") == t["id"])}

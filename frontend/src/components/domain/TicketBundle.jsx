@@ -48,6 +48,8 @@ export default function TicketBundle({ group }) {
   const count = tickets.length;
   const usedCount = tickets.filter(t => t.status === 'used' || t.status === 'scanned').length;
   const allUsed = usedCount === count;
+  const cancelledCount = tickets.filter(t => t.status === 'cancelled').length;
+  const validCount = tickets.filter(t => t.status === 'issued').length;
   const single = count === 1;
 
   const openTicket = (id) => navigate(buildRoute.ticketDetail ? buildRoute.ticketDetail(id) : `/me/tickets/${id}`);
@@ -103,7 +105,9 @@ export default function TicketBundle({ group }) {
                   ? null
                   : usedCount > 0
                     ? <span className="status-chip status-chip--wait">{usedCount} of {count} used</span>
-                    : <span className="status-chip status-chip--ok">{single ? 'Valid' : `${count} valid`}</span>}
+                    : validCount > 0
+                      ? <span className="status-chip status-chip--ok">{single ? 'Valid' : `${validCount} valid`}</span>
+                      : <span className="status-chip status-chip--stop">{cancelledCount === count ? 'Cancelled' : 'Not valid'}</span>}
               </div>
             </div>
 
@@ -129,9 +133,11 @@ export default function TicketBundle({ group }) {
                 {single ? tickets[0].booking_code : `${count} tickets`}
               </span>
             </span>
-            {event?.qr_revealed_at
-              ? <span className="ticket-bundle__codes ticket-bundle__codes--live">Codes live</span>
-              : <span className="ticket-bundle__codes">Codes pending</span>}
+            {cancelledCount === count
+              ? null
+              : event?.qr_revealed_at
+                ? <span className="ticket-bundle__codes ticket-bundle__codes--live">Codes live</span>
+                : <span className="ticket-bundle__codes">Codes pending</span>}
           </div>
 
           {/* Used tickets stay in the wallet, stamped, as a record. */}
@@ -147,6 +153,7 @@ export default function TicketBundle({ group }) {
             {tickets.map((t, i) => {
               const used = t.status === 'used' || t.status === 'scanned';
               const replaced = t.status === 'revoked';
+              const cancelled = t.status === 'cancelled';
               return (
                 <li key={t.id}>
                   <button
@@ -161,7 +168,9 @@ export default function TicketBundle({ group }) {
                         ? <span className="ticket-bundle__mini-stamp"><CheckIcon size={12} aria-hidden="true" /> Used</span>
                         : replaced
                           ? <span className="ticket-bundle__mini-stamp ticket-bundle__mini-stamp--replaced">Replaced</span>
-                          : 'Valid'}
+                          : cancelled
+                            ? <span className="ticket-bundle__mini-stamp ticket-bundle__mini-stamp--replaced">Cancelled</span>
+                            : 'Valid'}
                     </span>
                   </button>
                 </li>

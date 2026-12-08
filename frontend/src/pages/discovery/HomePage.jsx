@@ -1,21 +1,15 @@
 // pages/discovery/HomePage.jsx
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { PageShell, TealBand } from '@/components/layout';
 import { EventCard, EventGridSkeleton } from '@/components/domain';
-import { Tag, RevealGrid, QueryBoundary } from '@/components/primitives';
-import Button from '@/components/primitives/Button';
+import { RevealGrid, QueryBoundary } from '@/components/primitives';
 import { eventsApi } from '@/lib/api/endpoints';
 import { queryKeys } from '@/constants/queryKeys';
 import { useAuth } from '@/lib/auth/AuthContext';
-import { ZapIcon, GraduationCapIcon, ArrowRightIcon, SearchIcon } from '@/components/icons/Icons';
+import { ZapIcon, GraduationCapIcon, ArrowRightIcon } from '@/components/icons/Icons';
+import { useHomeIntro, IntroLogo, HeroTitle } from './HomeIntro';
 import '@/pages/pages.css';
-
-const CATEGORIES = [
-  'All', 'Hackathon', 'Cultural', 'Music', 'Sports',
-  'Talk', 'Workshop', 'Party', 'Comedy', 'Theatre',
-];
 
 /**
  * Whether the hero may play its looping video. Never on data saver, on a
@@ -86,9 +80,7 @@ function EventSection({ query, pick, emptySub, variant, feature = false }) {
 }
 
 export default function HomePage() {
-  const [query, setQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState('All');
-  const navigate = useNavigate();
+  const intro = useHomeIntro();
   const { isAuthenticated, isCollegeVerified, user } = useAuth();
 
   // One request feeds every section on this page; each section is a
@@ -105,11 +97,6 @@ export default function HomePage() {
   // Happening right now: the one place the page goes lime.
   const liveNow = events.find(e => e.state === 'ongoing');
 
-  const handleSearch = (e) => {
-    e.preventDefault();
-    navigate(`/search?q=${encodeURIComponent(query)}`);
-  };
-
   return (
     <PageShell>
       <div className="discovery-page">
@@ -118,47 +105,18 @@ export default function HomePage() {
           <HeroBackdrop />
           <div className="home-hero-scrim" aria-hidden="true" />
 
-          <div className="home-hero">
+          {(intro.phase === 'logo' || intro.phase === 'fly') && <IntroLogo ref={intro.logoRef} />}
+          <div className="home-hero" data-intro={intro.phase}>
             <p className="home-hero__eyebrow label-tracked">
               {liveCount > 0 ? `${liveCount} fests on sale right now` : 'Fresh fests every week'}
             </p>
 
-            <h1 className="home-hero__title">
-              Your next fest <em>starts here.</em>
+            <h1 className="home-hero__title" ref={intro.titleRef}>
+              <HeroTitle phase={intro.phase} typed={intro.typed} />
             </h1>
             <p className="home-hero__sub">
               Every cultural night, tech fest, DJ set, and hackathon worth showing up for — across every college in India, in one place.
             </p>
-
-            <form className="home-hero__search" onSubmit={handleSearch} role="search">
-              <label htmlFor="hero-search" className="visually-hidden">Search events</label>
-              <input
-                id="hero-search"
-                type="search"
-                placeholder="Search by fest, college, or artist..."
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                autoComplete="off"
-              />
-              <Button type="submit" variant="primary" size="lg" leftIcon={<SearchIcon size={18} />}>
-                Search
-              </Button>
-            </form>
-
-            <div className="home-hero__cats" role="list" aria-label="Event categories">
-              {CATEGORIES.slice(0, 8).map(cat => (
-                <Tag
-                  key={cat}
-                  isActive={activeCategory === cat}
-                  onClick={() => {
-                    setActiveCategory(cat);
-                    if (cat !== 'All') navigate(`/search?category=${cat}`);
-                  }}
-                >
-                  {cat}
-                </Tag>
-              ))}
-            </div>
           </div>
         </TealBand>
 

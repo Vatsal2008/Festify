@@ -151,8 +151,15 @@ def file_report(body: dict = Body(...), current_user: dict = Depends(get_current
     )
 
     # Freeze the ticket while the case is open, so it cannot be sold,
-    # gifted or scanned in the meantime.
-    supabase.table("tickets").update({"status": "theft_reported"}).eq("id", ticket_id).execute()
+    # gifted or scanned in the meantime. Only from 'issued': a ticket
+    # cancelled (and refunded) a moment ago must stay cancelled.
+    frozen = (
+        supabase.table("tickets").update({"status": "theft_reported"})
+        .eq("id", ticket_id).eq("status", "issued").execute().data
+    )
+    if not frozen:
+        supabase.table("ticket_theft_reports").delete().eq("id", inserted["id"]).execute()
+        raise HTTPException(status_code=409, detail="This ticket just changed. Refresh and try again.")
 
     return {
         **inserted,
@@ -287,8 +294,14 @@ def approve_report(
     old = tickets.data[0]
 
     # Revoke before issuing. If the insert failed after the old code was
-    # still live, both codes would work at the gate.
-    supabase.table("tickets").update({"status": "revoked"}).eq("id", old["id"]).execute()
+    # still live, both codes would work at the gate. Only a ticket still
+    # frozen by this report is replaced (never one cancelled and refunded).
+    revoked = (
+        supabase.table("tickets").update({"status": "revoked"})
+        .eq("id", old["id"]).eq("status", "theft_reported").execute().data
+    )
+    if not revoked:
+        raise HTTPException(status_code=409, detail=f"This ticket is {old['status']}, so it can't be replaced.")
 
     replacement = (
         supabase.table("tickets")
@@ -367,7 +380,9 @@ def reject_report(
 
     # Release the freeze: a rejected report means the ticket was never
     # compromised, so it goes back to being usable.
-    supabase.table("tickets").update({"status": "issued"}).eq("id", report["ticket_id"]).execute()
+    supabase.table("tickets").update({"status": "issued"}).eq("id", report["ticket_id"]).eq(
+        "status", "theft_reported"
+    ).execute()
 
     note = (body or {}).get("note")
     lines = [

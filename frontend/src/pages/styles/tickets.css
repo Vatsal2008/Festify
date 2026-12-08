@@ -181,6 +181,30 @@
 .theft-modal__body { display: flex; gap: var(--space-md); align-items: flex-start; }
 .theft-modal__icon { flex-shrink: 0; margin-top: 2px; color: var(--color-warning-text); }
 
+/* ── Cancel ── */
+.ticket-actions__note { max-width: 380px; font-size: 14px; line-height: 1.5; color: var(--text-on-ink-2); }
+
+.ticket-refund {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-lg) var(--space-xl);
+  border: 1px solid var(--ink-line);
+  border-radius: 14px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-on-ink);
+}
+.ticket-refund__label { color: var(--text-on-ink-2); }
+.ticket-refund--bad { border-color: var(--chip-stop-fg); }
+
+.cancel-modal__body { display: grid; gap: var(--space-md); }
+.cancel-modal__amount { font-size: 20px; line-height: 1.35; }
+.cancel-modal__amount strong { font-size: 26px; }
+.cancel-modal__pct { color: var(--text-on-paper-2); font-size: 15px; }
+.cancel-modal__warn { display: flex; gap: var(--space-md); align-items: flex-start; }
+.cancel-modal__warn svg { flex-shrink: 0; margin-top: 2px; color: var(--color-warning-text); }
+.cancel-modal__fine { font-size: 14px; color: var(--text-on-paper-2); }
+
 @media (max-width: 860px) {
   .ticket-detail-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); }
   /* On a phone the stub leads, then the QR, then the actions. */
@@ -188,6 +212,7 @@
   .ticket-stub { order: 1; }
   .ticket-detail__qr { order: 2; }
   .ticket-actions { order: 3; }
+  .ticket-refund { order: 3; }
 }
 @media (max-width: 768px) {
   .ticket-page { min-height: calc(100dvh - 64px - 68px - env(safe-area-inset-bottom, 0px)); }
