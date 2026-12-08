@@ -9,6 +9,9 @@
 // the earliest and flags the other.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
+import { format } from 'date-fns';
+import Button from '@/components/primitives/Button';
+import { CameraIcon, IconWrapper, LockIcon, QrCodeIcon } from '@/components/icons/Icons';
 import { tokenStore } from '@/lib/api/client';
 import { subscribe } from '@/lib/sse';
 import { admitted, deviceId, kv } from '@/lib/gate/db';
@@ -35,7 +38,39 @@ function useOnline() {
   );
 }
 
-const timeOf = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null);
+const timeOf = (iso) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? format(d, 'h:mm a') : null;
+};
+
+// How each verdict looks. The kinds come from the outcomes the scanner
+// already returns; `say` puts the scanner's own instruction ("Don't
+// admit", "Couldn't check") in the foot, where the word alone is not enough.
+const WIFI_OFF = 'M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5-2.7M19 13a10 10 0 0 0-2.5-1.8M12 20h.01';
+const RESULT = {
+  admitted: { word: 'Admitted', icon: 'M4 12.5l5 5L20 6.5' },
+  repeat: { word: 'Already scanned', icon: 'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3' },
+  blocked: { word: 'Blocked', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8', say: true },
+  invalid: { word: 'Invalid code', icon: 'M6 6l12 12M18 6L6 18', say: true },
+  unchecked: { word: 'Not checked', icon: WIFI_OFF, say: true },
+  busy: { icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2' },
+};
+
+function kindOf(v) {
+  if (v.tone === 'busy') return 'busy';
+  if (v.outcome === 'admitted') return 'admitted';
+  if (v.outcome === 'duplicate') return 'repeat';
+  if (v.outcome === 'blocked') return 'blocked';
+  if (v.outcome === 'unknown') return 'unchecked';
+  return 'invalid';
+}
+
+// A real ticket refused for another reason (wrong day) is not a bad code.
+const wordOf = (v, kind) => (kind === 'busy' ? v.title : kind === 'invalid' && v.ticketId ? 'Invalid ticket' : RESULT[kind].word);
+
+function ResultIcon({ kind, size }) {
+  return <IconWrapper size={size} strokeWidth="2.6"><path d={RESULT[kind].icon} /></IconWrapper>;
+}
 const pickCounts = (m) => (m ? { tickets_issued: m.tickets_issued, checked_in: m.checked_in, remaining: m.remaining } : null);
 
 function todayNumber(manifest) {
@@ -138,13 +173,30 @@ function Camera({ onCode, disabled }) {
       <div className={`gate-cam__view ${on ? 'gate-cam__view--on' : ''}`}>
         <video ref={videoRef} playsInline muted aria-hidden="true" />
         <canvas ref={canvasRef} hidden />
-        {!on && <p className="gate-cam__idle">Camera off</p>}
-        {on && <span className="gate-cam__frame" aria-hidden="true" />}
+        <span className="gate-cam__label label-tracked" aria-hidden="true">Camera</span>
+        {!on && <p className="gate-cam__idle"><CameraIcon size={28} aria-hidden="true" />Camera off</p>}
+        {on && (
+          <span className="gate-cam__frame" aria-hidden="true">
+            <span className="gate-cam__corner gate-cam__corner--tl" />
+            <span className="gate-cam__corner gate-cam__corner--tr" />
+            <span className="gate-cam__corner gate-cam__corner--bl" />
+            <span className="gate-cam__corner gate-cam__corner--br" />
+            <span className="gate-cam__sweep" />
+          </span>
+        )}
       </div>
       {error && <p className="gate-note gate-note--bad" role="alert">{error}</p>}
-      <button type="button" className="gate-btn gate-btn--primary" disabled={disabled} onClick={on ? stop : start}>
+      <Button
+        variant={on ? 'ghost-canvas' : 'primary'}
+        size="lg"
+        fullWidth
+        className="gate-btn--big"
+        isDisabled={disabled}
+        onClick={on ? stop : start}
+        leftIcon={<CameraIcon size={22} />}
+      >
         {on ? 'Stop camera' : 'Start camera'}
-      </button>
+      </Button>
     </section>
   );
 }
@@ -153,16 +205,20 @@ function Verdict({ verdict }) {
   if (!verdict) {
     return (
       <div className="gate-verdict gate-verdict--idle" role="status" aria-live="assertive">
-        <p className="gate-verdict__title">Ready</p>
-        <p className="gate-verdict__detail">Point the camera at a ticket QR.</p>
+        <span className="gate-verdict__disc" aria-hidden="true"><QrCodeIcon size={56} /></span>
+        <p className="gate-verdict__word">Ready</p>
+        <p className="gate-verdict__line">Point the camera at a ticket QR.</p>
       </div>
     );
   }
+  const kind = kindOf(verdict);
+  const foot = [RESULT[kind].say ? verdict.title : null, timeOf(verdict.at)].filter(Boolean).join(' · ');
   return (
-    <div className={`gate-verdict gate-verdict--${verdict.tone}`} role="status" aria-live="assertive">
-      <p className="gate-verdict__title">{verdict.title}</p>
-      <p className="gate-verdict__detail">{verdict.detail}</p>
-      {verdict.at && <p className="gate-verdict__meta">{timeOf(verdict.at)}</p>}
+    <div className={`gate-verdict gate-verdict--${kind}`} role="status" aria-live="assertive">
+      <span className="gate-verdict__disc" aria-hidden="true"><ResultIcon kind={kind} size={64} /></span>
+      <p className="gate-verdict__word">{wordOf(verdict, kind)}</p>
+      <p className="gate-verdict__line">{verdict.detail}</p>
+      {foot && <p className="gate-verdict__foot">{foot}</p>}
     </div>
   );
 }
@@ -174,6 +230,7 @@ export function GateIndexPage() {
   if (target) return <Navigate to={`/gate/${target}`} replace />;
   return (
     <main className="gate gate--state">
+      <span className="gate-state__mark" aria-hidden="true"><QrCodeIcon size={40} /></span>
       <h1>Gate scanner</h1>
       <p>Open the gate link the organizer sent you to start scanning.</p>
     </main>
@@ -361,32 +418,35 @@ export default function GatePage() {
 
   // ── states before scanning ──
   if (auth === undefined && !loadError) {
-    return <main className="gate gate--state" aria-busy="true"><p>Opening the scanner…</p></main>;
+    return <main className="gate gate--state" aria-busy="true"><p className="label-tracked">Opening the scanner…</p></main>;
   }
   if (auth === null) {
     return (
       <main className="gate gate--state">
+        <span className="gate-state__mark" aria-hidden="true"><LockIcon size={40} /></span>
         <h1>This scanner needs a gate link</h1>
         <p>Ask the organizer for this gate&apos;s link. If you&apos;re on the team, sign in and open the Gate page instead.</p>
-        <Link className="gate-btn gate-btn--primary" to="/login">Sign in</Link>
+        <Link className="btn btn--primary btn--lg gate-btn--big" to="/login">Sign in</Link>
       </main>
     );
   }
   if (authError) {
     return (
       <main className="gate gate--state" role="alert">
+        <span className="gate-state__mark gate-state__mark--stop" aria-hidden="true"><ResultIcon kind="blocked" size={40} /></span>
         <h1>This link no longer works</h1>
         <p>{authError}</p>
-        {auth?.token && <button type="button" className="gate-btn" onClick={onForget}>Forget this link</button>}
+        {auth?.token && <Button variant="secondary" size="lg" className="gate-btn--big" onClick={onForget}>Forget this link</Button>}
       </main>
     );
   }
   if (!manifest) {
     return (
       <main className="gate gate--state" role="alert">
+        <span className="gate-state__mark" aria-hidden="true"><ResultIcon kind={online ? 'busy' : 'unchecked'} size={40} /></span>
         <h1>No ticket list yet</h1>
         <p>{online ? loadError || 'Downloading the ticket list…' : 'This device is offline. Connect once to download the ticket list; after that it works offline.'}</p>
-        {online && loadError && <button type="button" className="gate-btn gate-btn--primary" onClick={refresh}>Try again</button>}
+        {online && loadError && <Button variant="primary" size="lg" className="gate-btn--big" onClick={refresh}>Retry</Button>}
       </main>
     );
   }
@@ -398,37 +458,44 @@ export default function GatePage() {
     <main className="gate">
       <header className="gate-bar">
         <div className="gate-bar__title">
-          <p className="gate-eyebrow">Gate</p>
+          <p className="label-tracked gate-eyebrow">Gate · staff</p>
           <h1>{manifest.event.title}</h1>
         </div>
         <div className="gate-bar__status" role="status" aria-live="polite">
           <span className={`gate-chip ${online ? 'gate-chip--ok' : 'gate-chip--warn'}`}>{online ? 'Online' : 'Offline'}</span>
-          <span className={`gate-chip ${pending ? 'gate-chip--warn' : ''}`}>{pending} unsynced</span>
           <span className="gate-chip">{syncing ? 'Syncing…' : syncedAt ? `Synced ${timeOf(syncedAt)}` : 'Never synced'}</span>
         </div>
       </header>
 
-      {counts && (
-        <p className="gate-counts">
-          <strong>{counts.checked_in?.toLocaleString('en-IN')}</strong> in of {counts.tickets_issued?.toLocaleString('en-IN')}
-          {pendingIn > 0 && <span> · {pendingIn} admitted here, not counted yet</span>}
+      <div className="gate-metrics">
+        {counts && (
+          <p className="gate-metric">
+            <strong className="gate-metric__value mono tnum">{counts.checked_in?.toLocaleString('en-IN')}</strong>
+            <span className="gate-metric__label">in of {counts.tickets_issued?.toLocaleString('en-IN')}</span>
+            {pendingIn > 0 && <span className="gate-metric__note">{pendingIn} admitted here, not counted yet</span>}
+          </p>
+        )}
+        <p className={`gate-metric ${pending ? 'gate-metric--waiting' : ''}`} role="status" aria-live="polite">
+          <strong className="gate-metric__value mono tnum">{pending.toLocaleString('en-IN')}</strong>
+          <span className="gate-metric__label">scan{pending === 1 ? '' : 's'} waiting to sync</span>
         </p>
-      )}
+      </div>
 
       {syncError && online && <p className="gate-note gate-note--warn">{syncError} Retrying.</p>}
 
       {!gateOpen && (
-        <div className="gate-note gate-note--bad" role="alert">
+        <div className="gate-note gate-note--bad gate-closed" role="alert">
+          <span className="gate-closed__icon" aria-hidden="true"><LockIcon size={24} /></span>
           <p><strong>The gate is closed.</strong> The organizer hasn&apos;t opened it, so scanning is paused.</p>
-          <button type="button" className="gate-btn" onClick={refresh} disabled={!online}>Check again</button>
+          <Button variant="secondary" onClick={refresh} isDisabled={!online}>Check again</Button>
         </div>
       )}
 
       {days > 1 && (
         <fieldset className="gate-days">
-          <legend>Day</legend>
+          <legend className="label-tracked">Day</legend>
           {Array.from({ length: days }, (_, i) => i + 1).map((d) => (
-            <label key={d} className={`gate-day ${d === day ? 'gate-day--on' : ''}`}>
+            <label key={d} className={`gate-day mono ${d === day ? 'gate-day--on' : ''}`}>
               <input type="radio" name="day" value={d} checked={d === day} onChange={() => { dayPicked.current = true; setDay(d); }} />
               {d}
             </label>
@@ -436,68 +503,98 @@ export default function GatePage() {
         </fieldset>
       )}
 
-      <Verdict verdict={verdict} />
+      <div className="gate-stage">
+        <Verdict verdict={verdict} />
 
-      <Camera onCode={handleCode} disabled={!gateOpen} />
+        <div className="gate-stage__scan">
+          <Camera onCode={handleCode} disabled={!gateOpen} />
 
-      <form
-        className="gate-manual"
-        onSubmit={(e) => { e.preventDefault(); lastSeen.current = { code: null, at: 0 }; handleCode(manual); setManual(''); }}
-      >
-        <label htmlFor="gate-code">Type a ticket code</label>
-        <div className="gate-manual__row">
-          <input
-            id="gate-code"
-            value={manual}
-            onChange={(e) => setManual(e.target.value)}
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            disabled={!gateOpen}
-          />
-          <button type="submit" className="gate-btn" disabled={!gateOpen || !manual.trim()}>Check</button>
+          <form
+            className="gate-manual"
+            onSubmit={(e) => { e.preventDefault(); lastSeen.current = { code: null, at: 0 }; handleCode(manual); setManual(''); }}
+          >
+            <label htmlFor="gate-code" className="label-tracked">Type a ticket code</label>
+            <div className="gate-manual__row">
+              <input
+                id="gate-code"
+                className="gate-manual__input mono"
+                value={manual}
+                onChange={(e) => setManual(e.target.value)}
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                disabled={!gateOpen}
+              />
+              <Button type="submit" variant="secondary" size="lg" className="gate-btn--big" isDisabled={!gateOpen || !manual.trim()}>Check</Button>
+            </div>
+          </form>
+
+          {!online && (
+            <p className="gate-signal">
+              <IconWrapper size={16} aria-hidden="true"><path d={WIFI_OFF} /></IconWrapper>
+              No signal. Scans are saved here and sync when it&apos;s back.
+            </p>
+          )}
         </div>
-      </form>
+      </div>
 
       {(conflicts.length > 0 || alerts.length > 0) && (
         <section className="gate-panel" aria-labelledby="gate-attention">
-          <h2 id="gate-attention">Needs attention</h2>
+          <h2 id="gate-attention" className="label-tracked">Needs attention</h2>
           <ul role="list">
             {conflicts.map((c) => (
-              <li key={`c-${c.client_scan_id}`} className="gate-row gate-row--bad">
-                Admitted here at {timeOf(c.scanned_at)}, but {c.outcome === 'duplicate' ? 'another gate scanned it first' : (c.reason || 'the server refused it')}.
+              <li key={`c-${c.client_scan_id}`} className="gate-row gate-row--blocked">
+                <span className="gate-row__mark" aria-hidden="true"><ResultIcon kind="blocked" size={18} /></span>
+                <span className="gate-row__text">
+                  Admitted here at {timeOf(c.scanned_at)}, but {c.outcome === 'duplicate' ? 'another gate scanned it first' : (c.reason || 'the server refused it')}.
+                </span>
               </li>
             ))}
-            {alerts.map((a) => (
-              <li key={`a-${a.client_scan_id}`} className="gate-row gate-row--warn">
-                {a.outcome === 'duplicate' ? 'Repeat scan' : a.outcome === 'blocked' ? 'Blocked ticket' : 'Invalid code'} at another gate, {timeOf(a.scanned_at)}
-              </li>
-            ))}
+            {alerts.map((a) => {
+              const kind = a.outcome === 'duplicate' ? 'repeat' : a.outcome === 'blocked' ? 'blocked' : 'invalid';
+              return (
+                <li key={`a-${a.client_scan_id}`} className={`gate-row gate-row--${kind}`}>
+                  <span className="gate-row__mark" aria-hidden="true"><ResultIcon kind={kind} size={18} /></span>
+                  <span className="gate-row__text">
+                    {a.outcome === 'duplicate' ? 'Repeat scan' : a.outcome === 'blocked' ? 'Blocked ticket' : 'Invalid code'} at another gate, {timeOf(a.scanned_at)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
 
       {history.length > 0 && (
         <section className="gate-panel" aria-labelledby="gate-recent">
-          <h2 id="gate-recent">Recent</h2>
+          <h2 id="gate-recent" className="label-tracked">Recent</h2>
           <ul role="list">
-            {history.map((h) => (
-              <li key={h.id} className={`gate-row gate-row--${h.tone}`}>
-                <span>{h.title}</span>
-                <span className="gate-row__time">{timeOf(h.at)}</span>
-              </li>
-            ))}
+            {history.map((h) => {
+              const kind = kindOf(h);
+              return (
+                <li key={h.id} className={`gate-row gate-row--${kind}`}>
+                  <span className="gate-row__mark" aria-hidden="true"><ResultIcon kind={kind} size={18} /></span>
+                  <span className="gate-row__text">
+                    <strong>{wordOf(h, kind)}</strong>
+                    {RESULT[kind].say && <span className="gate-row__sub"> · {h.title}</span>}
+                  </span>
+                  <span className="gate-row__time mono">{timeOf(h.at)}</span>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
 
       <footer className="gate-foot">
-        <button type="button" className="gate-btn" onClick={doSync} disabled={!online || syncing}>Sync now</button>
-        <button type="button" className="gate-btn" onClick={refresh} disabled={!online}>Refresh ticket list</button>
-        <button type="button" className="gate-btn" aria-pressed={sound} onClick={() => setSound((s) => !s)}>Sound {sound ? 'on' : 'off'}</button>
-        {auth?.token && <button type="button" className="gate-btn gate-btn--quiet" onClick={onForget}>Forget this link</button>}
+        <div className="gate-foot__actions">
+          <Button variant="secondary" onClick={doSync} isDisabled={!online || syncing}>Sync now</Button>
+          <Button variant="secondary" onClick={refresh} isDisabled={!online}>Refresh ticket list</Button>
+          <Button variant="secondary" aria-pressed={sound} onClick={() => setSound((s) => !s)}>Sound {sound ? 'on' : 'off'}</Button>
+          {auth?.token && <Button variant="ghost" className="gate-foot__forget" onClick={onForget}>Forget this link</Button>}
+        </div>
         <p className="gate-foot__meta">
-          List from {timeOf(manifest.generated_at)} · {manifest.ticket_count?.toLocaleString('en-IN')} tickets · device {myDevice}
+          List from {timeOf(manifest.generated_at)} · {manifest.ticket_count?.toLocaleString('en-IN')} tickets · device <span className="mono">{myDevice}</span>
         </p>
       </footer>
     </main>

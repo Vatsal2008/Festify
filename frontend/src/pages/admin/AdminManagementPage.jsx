@@ -4,15 +4,22 @@
 // means finding an existing user and promoting them.
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
 import { DashboardShell } from '@/components/layout';
 import Button from '@/components/primitives/Button';
-import Badge from '@/components/primitives/Badge';
 import { Avatar, Spinner } from '@/components/primitives/Primitives';
 import { superAuthApi, platformApi } from '@/lib/api/endpoints';
 import { apiError } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { useToast } from '@/store/uiStore';
 import '@/pages/pages.css';
+
+/** "Mon 7 Dec, 4:14 PM", with the year only when it is not this one. */
+const fmtWhen = (v) => {
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return '—';
+  return format(d, d.getFullYear() === new Date().getFullYear() ? 'EEE d MMM, h:mm a' : 'EEE d MMM yyyy, h:mm a');
+};
 
 /** Search for a user, then run an action on the one you pick. */
 function UserPicker({ actionLabel, onPick, isPending, extraControl }) {
@@ -26,12 +33,12 @@ function UserPicker({ actionLabel, onPick, isPending, extraControl }) {
   });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
+    <div className="adm-picker">
       <div className="input-wrapper">
         <label className="input-label" htmlFor="user-search">Find a user by name or email</label>
         <input
           id="user-search"
-          className="input-field"
+          className="ws-field"
           placeholder="e.g. vatsal@gmail.com"
           value={q}
           onChange={(e) => { setQ(e.target.value); setSelected(null); }}
@@ -42,13 +49,13 @@ function UserPicker({ actionLabel, onPick, isPending, extraControl }) {
       </div>
 
       {searchQuery.isPending && q.trim().length >= 2 && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-md)' }}>
-          <Spinner size="sm" /> <span className="type-body-sm">Searching…</span>
+        <div className="adm-status">
+          <Spinner size="sm" /> <span>Searching…</span>
         </div>
       )}
 
       {searchQuery.data?.length === 0 && (
-        <p className="type-body-sm" style={{ color: 'rgba(22,16,31,0.6)' }}>
+        <p className="adm-help">
           No user matches “{q}”. They need to sign in once first.
         </p>
       )}
@@ -57,18 +64,15 @@ function UserPicker({ actionLabel, onPick, isPending, extraControl }) {
         <button
           key={u.id}
           onClick={() => setSelected(u)}
-          className="admin-user-row"
-          style={{
-            borderColor: selected?.id === u.id ? 'var(--color-accent)' : 'var(--color-hairline)',
-            background: selected?.id === u.id ? 'rgba(255,61,138,0.06)' : 'transparent',
-          }}
+          className={`admin-user-row ${selected?.id === u.id ? 'admin-user-row--on' : ''}`}
+          aria-pressed={selected?.id === u.id}
         >
           <Avatar name={u.full_name || u.email} src={u.avatar_url} size="sm" />
-          <span style={{ flex: 1, textAlign: 'left' }}>
-            <span className="type-body-sm" style={{ display: 'block', fontWeight: 600 }}>{u.full_name || '—'}</span>
-            <span className="type-body-xs" style={{ color: 'rgba(22,16,31,0.6)' }}>{u.email}</span>
+          <span className="admin-user-row__text">
+            <span className="admin-user-row__name">{u.full_name || '—'}</span>
+            <span className="admin-user-row__email">{u.email}</span>
           </span>
-          {selected?.id === u.id && <Badge variant="accent">Selected</Badge>}
+          {selected?.id === u.id && <span className="status-chip">Selected</span>}
         </button>
       ))}
 
@@ -76,6 +80,7 @@ function UserPicker({ actionLabel, onPick, isPending, extraControl }) {
 
       <Button
         variant="primary"
+        size="sm"
         isDisabled={!selected}
         isLoading={isPending}
         onClick={() => onPick(selected)}
@@ -142,7 +147,7 @@ export default function AdminManagementPage() {
   if (rolesQuery.isPending) {
     return (
       <DashboardShell orgId={null} sidebarType="super-admin">
-        <div style={{ padding: 'var(--space-3xl)', display: 'grid', placeItems: 'center' }}>
+        <div className="adm-status adm-status--center">
           <Spinner size="lg" />
         </div>
       </DashboardShell>
@@ -152,7 +157,7 @@ export default function AdminManagementPage() {
   if (!rolesQuery.data?.is_super_admin) {
     return (
       <DashboardShell orgId={null} sidebarType="super-admin">
-        <div className="empty-state" style={{ padding: 'var(--space-3xl)' }}>
+        <div className="empty-state">
           <h2 className="empty-state__title">Super admin only</h2>
           <p className="empty-state__sub">
             You&apos;re signed in as {user?.email}, which doesn&apos;t have super admin access.
@@ -166,34 +171,36 @@ export default function AdminManagementPage() {
 
   return (
     <DashboardShell orgId={null} sidebarType="super-admin">
-      <div style={{ padding: 'var(--space-2xl)', maxWidth: 860 }}>
-        <h1 className="type-display-md" style={{ marginBottom: 'var(--space-sm)' }}>Admin Access</h1>
-        <p className="type-body-md" style={{ color: 'rgba(22,16,31,0.7)', marginBottom: 'var(--space-3xl)' }}>
-          Super admins sign in at /super with an emailed code. College admins use their normal account.
-        </p>
+      <div className="adm adm--mid">
+        <header className="ws-head">
+          <div>
+            <h1>Admin Access</h1>
+            <p>Super admins sign in at /super with an emailed code. College admins use their normal account.</p>
+          </div>
+        </header>
 
         {/* ── Super admins ── */}
-        <section style={{ marginBottom: 'var(--space-3xl)' }}>
-          <h2 className="type-heading-lg" style={{ marginBottom: 'var(--space-lg)' }}>Super admins</h2>
+        <section className="adm-block">
+          <h2 className="adm-h2-lg">Super admins</h2>
 
           {superAdmins.bootstrap_emails.length > 0 && (
-            <div style={{ marginBottom: 'var(--space-lg)', padding: 'var(--space-lg)', border: 'var(--border-hairline)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface-sage)' }}>
-              <p className="type-label-mono" style={{ marginBottom: 'var(--space-sm)' }}>From server config</p>
-              <p className="type-body-sm" style={{ color: 'rgba(22,16,31,0.75)' }}>
+            <div className="adm-note">
+              <p className="label-tracked adm-label">From server config</p>
+              <p className="adm-note__body">
                 {superAdmins.bootstrap_emails.join(', ')}
               </p>
-              <p className="type-body-xs" style={{ color: 'rgba(22,16,31,0.6)', marginTop: 'var(--space-sm)' }}>
+              <p className="adm-help">
                 Set via SUPER_ADMIN_EMAILS so there is always a way in. Change it on the server, not here.
               </p>
             </div>
           )}
 
-          <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden', marginBottom: 'var(--space-lg)' }}>
-            <table className="admin-table">
-              <thead><tr><th>Email</th><th>Signed in</th><th>Last login</th><th></th></tr></thead>
+          <div className="ws-table-wrap">
+            <table className="ws-table">
+              <thead><tr><th>Email</th><th>Signed in</th><th>Last login</th><th><span className="visually-hidden">Actions</span></th></tr></thead>
               <tbody>
                 {superAdmins.admins.length === 0 && (
-                  <tr><td colSpan={4} style={{ padding: 'var(--space-2xl)', textAlign: 'center', color: 'rgba(22,16,31,0.6)' }}>
+                  <tr className="adm-empty-row"><td colSpan={4}>
                     No super admins approved yet.
                   </td></tr>
                 )}
@@ -201,12 +208,12 @@ export default function AdminManagementPage() {
                   <tr key={a.id}>
                     <td><strong>{a.email}</strong></td>
                     <td>
-                      <Badge variant={a.user_id ? 'success' : 'default'}>
+                      <span className={`status-chip ${a.user_id ? 'status-chip--ok' : ''}`}>
                         {a.user_id ? 'Yes' : 'Never'}
-                      </Badge>
+                      </span>
                     </td>
-                    <td style={{ color: 'rgba(22,16,31,0.65)' }}>
-                      {a.last_login_at ? new Date(a.last_login_at).toLocaleString() : '—'}
+                    <td className="adm-muted">
+                      {a.last_login_at ? fmtWhen(a.last_login_at) : '—'}
                     </td>
                     <td>
                       {(a.email || '').toLowerCase() !== (user?.email || '').toLowerCase() && (
@@ -222,51 +229,55 @@ export default function AdminManagementPage() {
           </div>
 
           <form
-            style={{ display: 'flex', gap: 'var(--space-md)', alignItems: 'flex-end', flexWrap: 'wrap' }}
+            className="adm-form"
             onSubmit={(e) => { e.preventDefault(); if (newAdminEmail.includes('@')) addSuper.mutate(newAdminEmail.trim().toLowerCase()); }}
           >
-            <div style={{ flex: 1, minWidth: 240 }}>
-              <label className="type-label-mono" style={{ display: 'block', marginBottom: 'var(--space-sm)' }} htmlFor="new-admin">
+            <div className="adm-form__field">
+              <label className="label-tracked adm-label" htmlFor="new-admin">
                 Approve an email
               </label>
               <input
                 id="new-admin"
                 type="email"
-                className="input-field"
+                className="ws-field"
                 placeholder="colleague@example.com"
                 value={newAdminEmail}
                 onChange={(e) => setNewAdminEmail(e.target.value)}
               />
             </div>
-            <Button variant="primary" type="submit"
+            <Button variant="primary" size="sm" type="submit"
               isDisabled={!newAdminEmail.includes('@')} isLoading={addSuper.isPending}>
               Approve
             </Button>
           </form>
-          <p className="type-body-sm" style={{ color: 'rgba(22,16,31,0.6)', marginTop: 'var(--space-sm)' }}>
+          <p className="adm-help">
             They sign in at <strong>/super</strong> with this address and a emailed code. No account needed beforehand.
           </p>
         </section>
 
         {/* ── College admins ── */}
-        <section>
-          <h2 className="type-heading-lg" style={{ marginBottom: 'var(--space-lg)' }}>College admins</h2>
+        <section className="adm-block">
+          <h2 className="adm-h2-lg">College admins</h2>
 
-          <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden', marginBottom: 'var(--space-lg)' }}>
-            <table className="admin-table">
+          <div className="ws-table-wrap">
+            <table className="ws-table">
               <thead><tr><th>Admin</th><th>Email</th><th>College</th><th>Status</th></tr></thead>
               <tbody>
                 {(collegeAdminsQuery.data ?? []).length === 0 && (
-                  <tr><td colSpan={4} style={{ padding: 'var(--space-2xl)', textAlign: 'center', color: 'rgba(22,16,31,0.6)' }}>
+                  <tr className="adm-empty-row"><td colSpan={4}>
                     No college admins yet.
                   </td></tr>
                 )}
                 {(collegeAdminsQuery.data ?? []).map(a => (
                   <tr key={a.id}>
                     <td>{a.user?.full_name || '—'}</td>
-                    <td style={{ color: 'rgba(22,16,31,0.65)' }}>{a.user?.email}</td>
+                    <td className="adm-muted">{a.user?.email}</td>
                     <td>{a.college?.name || '—'}</td>
-                    <td><Badge variant={a.status === 'active' ? 'success' : 'default'}>{a.status}</Badge></td>
+                    <td>
+                      <span className={`status-chip ${a.status === 'active' ? 'status-chip--ok' : ''}`}>
+                        {a.status ? `${a.status[0].toUpperCase()}${a.status.slice(1)}` : a.status}
+                      </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -285,7 +296,7 @@ export default function AdminManagementPage() {
                 <label className="input-label" htmlFor="college-select">College</label>
                 <select
                   id="college-select"
-                  className="select-field"
+                  className="ws-field"
                   value={collegeId}
                   onChange={(e) => setCollegeId(e.target.value)}
                 >

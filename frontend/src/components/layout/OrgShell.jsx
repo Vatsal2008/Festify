@@ -1,9 +1,10 @@
 // components/layout/OrgShell.jsx — the organizer workspace.
 //
-// Its own chrome, separate from the attendee app: a top bar with the org
-// picker and the switch back to attendee mode, and a nav that lists only
-// what this member's role can use. Mobile gets the same nav as a
-// scrollable row of tabs instead of a sidebar.
+// Its own chrome, separate from the attendee app (the control booth): an
+// ink bar with the wordmark, the org picker and the switch back to
+// attendee mode, and a paper rail that lists only what this member's role
+// can use. Mobile gets the same nav as a scrollable row of tabs instead
+// of a rail.
 import { useEffect } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/lib/auth/AuthContext';
@@ -74,7 +75,7 @@ export default function OrgShell({ orgId, children }) {
     body = (
       <div className="org-shell__state" role="alert">
         <h1 className="type-heading-lg">Couldn&apos;t load your teams</h1>
-        <Button variant="primary" onClick={() => refetch()}>Try again</Button>
+        <Button variant="primary" size="sm" onClick={() => refetch()}>Retry</Button>
       </div>
     );
   } else if (!org) {
@@ -84,9 +85,9 @@ export default function OrgShell({ orgId, children }) {
   return (
     <div className="org-shell">
       <a href="#org-content" className="skip-link">Skip to content</a>
-      <header className="org-shell__bar">
+      <header className="org-shell__bar on-ink">
         <Link to={`/org/${orgId}`} className="org-shell__logo" aria-label="Organizer overview">
-          Fest<span>ify</span>
+          festify<span aria-hidden="true">.</span>
         </Link>
         <span className="org-shell__mode" aria-hidden="true">Organizer</span>
         <OrgPicker orgId={orgId} />

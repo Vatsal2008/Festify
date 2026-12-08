@@ -342,3 +342,31 @@ export function EyeOffIcon(props) {
     </IconWrapper>
   );
 }
+
+// Hype mark: a flame, filled once you have hyped.
+export function FlameIcon({ filled, ...props }) {
+  return (
+    <IconWrapper fill={filled ? 'currentColor' : 'none'} {...props}>
+      <path d="M12 3c1 4 6 5 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3-1-5 0-7z" />
+    </IconWrapper>
+  );
+}
+
+// Sealed QR, college-only tiers.
+export function LockIcon(props) {
+  return (
+    <IconWrapper {...props}>
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </IconWrapper>
+  );
+}
+
+// Tap-to-play disc on video facades.
+export function PlayIcon(props) {
+  return (
+    <IconWrapper fill="currentColor" stroke="none" {...props}>
+      <path d="M8 5v14l11-7z" />
+    </IconWrapper>
+  );
+}

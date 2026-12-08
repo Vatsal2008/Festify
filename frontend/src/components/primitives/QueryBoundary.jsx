@@ -5,6 +5,7 @@
 import { Spinner } from '@/components/primitives/Primitives';
 import Button from '@/components/primitives/Button';
 import { apiError } from '@/lib/api/client';
+import './primitives.css';
 
 export default function QueryBoundary({
   query,
@@ -25,19 +26,35 @@ export default function QueryBoundary({
   if (query.isLoading || (query.isPending && query.isFetching)) {
     if (loadingFallback) return loadingFallback;
     return (
-      <div style={{ minHeight, display: 'grid', placeItems: 'center', gap: 'var(--space-lg)' }}>
+      <div className="query-loading" style={{ minHeight }}>
         <Spinner size="lg" />
-        <span className="type-label-mono" style={{ opacity: 0.6 }}>{loadingLabel}</span>
+        <span className="query-loading__label">{loadingLabel}</span>
       </div>
     );
   }
 
   if (query.isError) {
     return (
-      <div className="empty-state" style={{ minHeight }} role="alert">
+      <div className="empty-state empty-state--error" style={{ minHeight }} role="alert">
+        <span className="empty-state__mark" aria-hidden="true">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v6M12 17h.01" />
+          </svg>
+        </span>
         <h2 className="empty-state__title">Couldn&apos;t load this</h2>
         <p className="empty-state__sub">{apiError(query.error)}</p>
-        <Button variant="primary" onClick={() => query.refetch()}>Try again</Button>
+        <Button
+          variant="primary"
+          onClick={() => query.refetch()}
+          leftIcon={(
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />
+            </svg>
+          )}
+        >
+          Retry
+        </Button>
       </div>
     );
   }

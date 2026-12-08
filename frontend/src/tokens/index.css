@@ -30,11 +30,10 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* ── Focus Ring — Chartreuse, never hidden ── */
+/* ── Focus ring: 3px violet, never hidden ── */
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: var(--focus-ring);
   outline-offset: 2px;
-  border-radius: var(--radius-sm);
 }
 
 /* ── Skip to content ── */
@@ -99,63 +98,219 @@ img, video {
   color: var(--color-ink);
 }
 
-/* ── Reduced motion ── */
+/* =========================================================
+   Motion: four moments only
+   1. Ticket arrives in the wallet   .fx-arrive
+   2. QR unlocks at the gate         .fx-unseal / .fx-sharpen
+   3. Hype burst                     .fx-spark / .fx-pop
+   4. Live pulse                     .fx-pulse (Live now chips only)
+   Plus the scanner sweep, which is a working signal on the gate
+   camera rather than decoration. Nothing else moves.
+   ========================================================= */
+:root {
+  --ease-arrive: cubic-bezier(.16, 1, .3, 1);
+  --ease-unseal: cubic-bezier(.4, 0, .2, 1);
+  --ease-spark:  cubic-bezier(.2, .8, .2, 1);
+  --ease-pulse:  cubic-bezier(.4, 0, .6, 1);
+}
+
+@keyframes fx-livepulse {
+  0%        { box-shadow: 0 0 0 0 rgba(212, 255, 61, .7); }
+  70%, 100% { box-shadow: 0 0 0 10px rgba(212, 255, 61, 0); }
+}
+.fx-pulse { animation: fx-livepulse 2000ms var(--ease-pulse) infinite; }
+
+@keyframes fx-arrive {
+  0%   { transform: translateY(-120%) rotate(-4deg); opacity: 0; }
+  70%  { transform: translateY(0) rotate(0); opacity: 1; }
+  100% { transform: translateY(0) rotate(0); opacity: 1; }
+}
+.fx-arrive { animation: fx-arrive 560ms var(--ease-arrive) both; }
+
+@keyframes fx-unseal {
+  to { transform: translateY(-110%); opacity: 0; visibility: hidden; }
+}
+.fx-unseal { animation: fx-unseal 360ms var(--ease-unseal) forwards; }
+
+@keyframes fx-sharpen {
+  from { filter: blur(6px); }
+  to   { filter: blur(0); }
+}
+.fx-sharpen { animation: fx-sharpen 240ms ease-out both; }
+
+@keyframes fx-spark {
+  0%   { transform: translate(0, 0) scale(.4); opacity: 1; }
+  100% { transform: translate(var(--dx, 0), var(--dy, -18px)) scale(1); opacity: 0; }
+}
+.fx-spark { animation: fx-spark 420ms var(--ease-spark) forwards; }
+
+@keyframes fx-pop {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.15); }
+}
+.fx-pop { animation: fx-pop 180ms ease-out; }
+
+@keyframes scanner-sweep {
+  0%, 100% { top: 0; opacity: .8; }
+  50%      { top: calc(100% - 2px); opacity: 1; }
+}
+
+/* Reduced motion: every moment becomes a short opacity change, and the
+   live pulse becomes a still ring. */
+@keyframes fx-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
+  .fx-arrive, .fx-sharpen, .fx-pop {
+    animation: fx-fade 120ms linear both !important;
+  }
+  .fx-spark { display: none; }
+  .fx-pulse { animation: none !important; box-shadow: 0 0 0 3px rgba(212, 255, 61, .45); }
 }
 
 /* =========================================================
-   Anime/manga visual grammar — shared utilities
-   Use sparingly: these read as "impact," so they only work
-   if most of the UI stays quiet around them.
+   Paper on night: shared shapes
    ========================================================= */
 
-/* Hard offset "comic panel" shadow — no blur, a flat drawn shadow */
-.shadow-impact       { box-shadow: 4px 4px 0 var(--color-ink); }
-.shadow-impact-accent{ box-shadow: 4px 4px 0 var(--color-accent); }
+/* Numerals and codes */
+.tnum { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--font-mono); }
 
-/* Halftone dot texture — corner decoration on featured surfaces */
-.texture-halftone {
-  background-image: radial-gradient(var(--color-ink) 1px, transparent 1.5px);
-  background-size: 6px 6px;
-  opacity: 0.08;
-}
-
-/* Impact flash — brief white burst + scale punch, for primary actions */
-@keyframes impact-flash {
-  0%   { box-shadow: 0 0 0 0 rgba(255,255,255,0); }
-  15%  { box-shadow: 0 0 0 8px rgba(255,255,255,0.35); transform: scale(0.97); }
-  100% { box-shadow: 0 0 0 0 rgba(255,255,255,0); transform: scale(1); }
-}
-.impact-flash-on-active:active {
-  animation: impact-flash var(--duration-slow) var(--ease-out);
+/* Tracked label: 12px, 700, 14% tracking, uppercase */
+.label-tracked {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
 }
 
-/* Speed-line sweep — diagonal motion streaks on hover, used once per view */
-.speed-lines {
-  position: relative;
-  overflow: hidden;
+/* Wristband: the category marker. Set --band / --band-ink, or use a
+   .band--<category> modifier. */
+.band {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px 0 7px;
+  border-radius: 4px;
+  background: var(--band, var(--band-music));
+  color: var(--band-ink, var(--band-music-ink));
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
-.speed-lines::after {
+.band::before {
   content: '';
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    100deg,
-    transparent 0,
-    transparent 8px,
-    rgba(255,255,255,0.08) 8px,
-    rgba(255,255,255,0.08) 9px
-  );
-  transform: translateX(-100%);
-  transition: transform var(--duration-slow) var(--ease-out);
-  pointer-events: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  flex: none;
 }
-.speed-lines:hover::after { transform: translateX(0%); }
+.band--music     { --band: var(--band-music);     --band-ink: var(--band-music-ink); }
+.band--hackathon { --band: var(--band-hackathon); --band-ink: var(--band-hackathon-ink); }
+.band--sports    { --band: var(--band-sports);    --band-ink: var(--band-sports-ink); }
+.band--cultural  { --band: var(--band-cultural);  --band-ink: var(--band-cultural-ink); }
+.band--party     { --band: var(--band-party);     --band-ink: var(--band-party-ink); }
+.band--talk      { --band: var(--band-talk);      --band-ink: var(--band-talk-ink); }
+.band--comedy    { --band: var(--band-comedy);    --band-ink: var(--band-comedy-ink); }
+.band--theatre   { --band: var(--band-theatre);   --band-ink: var(--band-theatre-ink); }
+.band--workshop  { --band: var(--band-workshop);  --band-ink: var(--band-workshop-ink); }
+
+/* Stamp: rotated, double rule, on paper only. The word is always there. */
+.stamp {
+  display: inline-block;
+  transform: rotate(-10deg);
+  border: 3px solid currentColor;
+  outline: 1.5px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--stamp-scanned);
+}
+.stamp--used     { color: var(--stamp-used); transform: rotate(-8deg); }
+.stamp--replaced { color: var(--stamp-replaced); transform: rotate(-14deg); }
+
+/* Ticket stub notches and perforated edge. Put .stub on the paper,
+   set --stub-ground to the colour behind it, and --stub-cut to the
+   distance of the tear line from the right edge. */
+.stub {
+  position: relative;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  border-radius: var(--stub-radius);
+}
+.stub__notch {
+  position: absolute;
+  right: var(--stub-cut, 165px);
+  width: var(--stub-notch);
+  height: var(--stub-notch);
+  border-radius: 50%;
+  background: var(--stub-ground, var(--color-ink));
+}
+.stub__notch--top    { top: calc(var(--stub-notch) / -2); }
+.stub__notch--bottom { bottom: calc(var(--stub-notch) / -2); }
+.stub__tear { border-left: 2px dashed var(--paper-tear); margin: 16px 0; }
+.stub__perf {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  right: -4px;
+  width: 8px;
+  background: radial-gradient(circle at 100% 50%, var(--stub-ground, var(--color-ink)) 4px, transparent 4.5px) right / 8px 14px repeat-y;
+}
+
+/* Control booth status chip: always carries a word. */
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--chip-quiet-bg);
+  color: var(--chip-quiet-fg);
+}
+.status-chip--ok   { background: var(--chip-ok-bg);   color: var(--chip-ok-fg); }
+.status-chip--wait { background: var(--chip-wait-bg); color: var(--chip-wait-fg); }
+.status-chip--stop { background: var(--chip-stop-bg); color: var(--chip-stop-fg); }
+
+/* Live now chip: the only place lime appears with motion. */
+.live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px 0 10px;
+  border-radius: 999px;
+  background: var(--color-live);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.live-chip__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-ink);
+}
 
 /* ── Global layout utilities ── */
 .visually-hidden {
@@ -192,14 +347,7 @@ button.tag::after, .hype-btn::after, .wishlist-btn::after, .home-section-header_
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
-/* Accent text, plain. This used to draw a dark ink outline around every
-   letter -- a four-way text-shadow plus a 0.4px stroke -- to keep pink
-   legible on both light and dark bands. At label sizes (11-13px, mono,
-   uppercase) the outline is thicker than the strokes of the letters
-   themselves, so it read as a smudged black border rather than as
-   emphasis. Legibility is handled by picking the right accent rung for
-   the ground instead. */
-.text-accent-stroke,
+/* Organizer card rank numeral. */
 .org-card__rank {
   color: var(--color-accent);
 }

@@ -5,18 +5,26 @@
 // group showing the count, expanding to the individual tickets.
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import Badge from '@/components/primitives/Badge';
 import { buildRoute } from '@/constants/routes';
 import {
-  CalendarIcon, MapPinIcon, TicketIcon, ChevronDownIcon, CheckIcon,
+  TicketIcon, ChevronDownIcon, CheckIcon,
 } from '@/components/icons/Icons';
 import { format } from 'date-fns';
 import './domain.css';
 
+/** "Sat 12 Dec, 7:00 PM" */
 function fmtDate(value) {
-  try { return format(new Date(value), 'EEE, d MMM · h:mm a'); } catch { return value || ''; }
+  try { return format(new Date(value), 'EEE d MMM, h:mm a'); } catch { return value || ''; }
 }
+
+/** Big day numeral and month for the stub's date block. */
+function dayParts(value) {
+  const d = new Date(value);
+  if (!value || Number.isNaN(d.getTime())) return null;
+  return { day: format(d, 'dd'), month: format(d, 'MMM').toUpperCase() };
+}
+
+const BANDS = ['music', 'hackathon', 'sports', 'cultural', 'party', 'talk', 'comedy', 'theatre', 'workshop'];
 
 /** Group tickets by event + tier, preserving the incoming order. */
 export function groupTickets(tickets) {
@@ -44,83 +52,103 @@ export default function TicketBundle({ group }) {
 
   const openTicket = (id) => navigate(buildRoute.ticketDetail ? buildRoute.ticketDetail(id) : `/me/tickets/${id}`);
 
+  const when = dayParts(event?.start_date);
+  const category = String(event?.category ?? '').toLowerCase();
+
   return (
-    <motion.div
-      className={`ticket-bundle ${allUsed ? 'ticket-bundle--used' : ''}`}
-      initial={{ opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-      layout
-    >
+    <div className={`ticket-bundle ${allUsed ? 'ticket-bundle--used' : ''}`}>
       {/* Stacked-paper edges hint at multiple tickets before it is
           opened, so the count is not the only signal. */}
       {!single && <span className="ticket-bundle__stack ticket-bundle__stack--2" aria-hidden="true" />}
       {!single && <span className="ticket-bundle__stack ticket-bundle__stack--1" aria-hidden="true" />}
 
-      <button
-        className="ticket-bundle__head"
-        onClick={() => (single ? openTicket(tickets[0].id) : setOpen(o => !o))}
-        aria-expanded={single ? undefined : open}
-        aria-label={single ? `Open ticket for ${event?.title}` : `${open ? 'Collapse' : 'Expand'} ${count} tickets for ${event?.title}`}
-      >
-        <div className="ticket-bundle__main">
-          <div className="ticket-bundle__title-row">
-            <h3 className="ticket-bundle__title">{event?.title ?? 'Event'}</h3>
+      <div className="ticket-bundle__paper stub">
+        <button
+          className="ticket-bundle__head"
+          onClick={() => (single ? openTicket(tickets[0].id) : setOpen(o => !o))}
+          aria-expanded={single ? undefined : open}
+          aria-label={single ? `Open ticket for ${event?.title}` : `${open ? 'Collapse' : 'Expand'} ${count} tickets for ${event?.title}`}
+        >
+          <div className="ticket-bundle__top">
+            {when && (
+              <span className="ticket-bundle__when" aria-hidden="true">
+                <span className="ticket-bundle__day">{when.day}</span>
+                <span className="ticket-bundle__month">{when.month}</span>
+              </span>
+            )}
+
+            <div className="ticket-bundle__main">
+              {event?.category && (
+                <span className={`band ${BANDS.includes(category) ? `band--${category}` : ''} ticket-bundle__band`}>
+                  {event.category}
+                </span>
+              )}
+              <div className="ticket-bundle__title-row">
+                <h3 className="ticket-bundle__title">{event?.title ?? 'Event'}</h3>
+                {!single && (
+                  <span className="ticket-bundle__count">
+                    <TicketIcon size={13} aria-hidden="true" /> {count}
+                  </span>
+                )}
+              </div>
+
+              <div className="ticket-bundle__meta">
+                <span>{fmtDate(event?.start_date)}</span>
+                {event?.venue && <span>{event.venue}</span>}
+              </div>
+
+              <div className="ticket-bundle__tags">
+                <span className="ticket-bundle__tier">{tier?.name ?? 'Ticket'}</span>
+                {allUsed
+                  ? null
+                  : usedCount > 0
+                    ? <span className="status-chip status-chip--wait">{usedCount} of {count} used</span>
+                    : <span className="status-chip status-chip--ok">{single ? 'Valid' : `${count} valid`}</span>}
+              </div>
+            </div>
+
             {!single && (
-              <span className="ticket-bundle__count">
-                <TicketIcon size={13} /> {count}
+              <span
+                className={`ticket-bundle__chevron ${open ? 'ticket-bundle__chevron--open' : ''}`}
+                aria-hidden="true"
+              >
+                <ChevronDownIcon size={20} />
               </span>
             )}
           </div>
 
-          <div className="ticket-bundle__meta">
-            <span><CalendarIcon size={13} /> {fmtDate(event?.start_date)}</span>
-            <span><MapPinIcon size={13} /> {event?.venue}</span>
-          </div>
+          <span className="wallet-tear" aria-hidden="true">
+            <span className="wallet-tear__notch wallet-tear__notch--left" />
+            <span className="wallet-tear__notch wallet-tear__notch--right" />
+          </span>
 
-          <div className="ticket-bundle__tags">
-            <Badge variant="teal">{tier?.name ?? 'Ticket'}</Badge>
-            {allUsed
-              ? <Badge variant="default"><CheckIcon size={11} /> {single ? 'Used' : 'All used'}</Badge>
-              : usedCount > 0
-                ? <Badge variant="warning">{usedCount} of {count} used</Badge>
-                : <Badge variant="success">{single ? 'Valid' : `${count} valid`}</Badge>}
+          <div className="ticket-bundle__foot">
+            <span className="ticket-bundle__code-wrap">
+              <span className="stub-label">{single ? 'Booking code' : 'Tickets'}</span>
+              <span className="ticket-bundle__code mono">
+                {single ? tickets[0].booking_code : `${count} tickets`}
+              </span>
+            </span>
             {event?.qr_revealed_at
-              ? <Badge variant="accent">Codes live</Badge>
-              : <Badge variant="default">Codes pending</Badge>}
+              ? <span className="ticket-bundle__codes ticket-bundle__codes--live">Codes live</span>
+              : <span className="ticket-bundle__codes">Codes pending</span>}
           </div>
-        </div>
 
-        {!single && (
-          <motion.span
-            className="ticket-bundle__chevron"
-            animate={{ rotate: open ? 180 : 0 }}
-            transition={{ duration: 0.25, ease: 'easeOut' }}
-            aria-hidden="true"
-          >
-            <ChevronDownIcon size={20} />
-          </motion.span>
-        )}
-      </button>
+          {/* Used tickets stay in the wallet, stamped, as a record. */}
+          {allUsed && (
+            <span className="stamp stamp--used ticket-bundle__stamp">
+              {single ? 'Used' : 'All used'}
+            </span>
+          )}
+        </button>
 
-      <AnimatePresence initial={false}>
         {open && !single && (
-          <motion.ul
-            className="ticket-bundle__list"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-          >
+          <ul className="ticket-bundle__list">
             {tickets.map((t, i) => {
               const used = t.status === 'used' || t.status === 'scanned';
+              const replaced = t.status === 'revoked';
               return (
-                <motion.li
-                  key={t.id}
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: i * 0.035, duration: 0.25 }}
-                >
+                <li key={t.id}>
                   <button
                     className={`ticket-bundle__row ${used ? 'ticket-bundle__row--used' : ''}`}
                     onClick={() => openTicket(t.id)}
@@ -129,15 +157,19 @@ export default function TicketBundle({ group }) {
                     <span className="ticket-bundle__row-index">{String(i + 1).padStart(2, '0')}</span>
                     <span className="ticket-bundle__row-code">{t.booking_code}</span>
                     <span className="ticket-bundle__row-status">
-                      {used ? <><CheckIcon size={12} /> Used</> : 'Valid'}
+                      {used
+                        ? <span className="ticket-bundle__mini-stamp"><CheckIcon size={12} aria-hidden="true" /> Used</span>
+                        : replaced
+                          ? <span className="ticket-bundle__mini-stamp ticket-bundle__mini-stamp--replaced">Replaced</span>
+                          : 'Valid'}
                     </span>
                   </button>
-                </motion.li>
+                </li>
               );
             })}
-          </motion.ul>
+          </ul>
         )}
-      </AnimatePresence>
-    </motion.div>
+      </div>
+    </div>
   );
 }

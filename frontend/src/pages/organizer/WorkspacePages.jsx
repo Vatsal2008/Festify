@@ -18,11 +18,22 @@ import { subscribe } from '@/lib/sse';
 import { CAPS, ROLE_LABELS, organizerHome, useMyOrgs, useOrgAccess, useWorkspacePrefs } from '@/lib/workspace';
 import { queryKeys } from '@/constants/queryKeys';
 import { useToast } from '@/store/uiStore';
+import '@/pages/pages.css';
 
 // ── small shared pieces ───────────────────────────────────────────
 
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-const when = (iso, pattern = 'd MMM yyyy, h:mm a') => (iso ? format(new Date(iso), pattern) : '—');
+// "Sat 12 Dec", with the year only when it isn't this year.
+const dayOf = (d) => format(d, d.getFullYear() === new Date().getFullYear() ? 'EEE d MMM' : 'EEE d MMM yyyy');
+const day = (iso) => (iso ? dayOf(new Date(iso)) : '—');
+// "Mon 7 Dec, 4:14 PM", or the given pattern.
+const when = (iso, pattern) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return pattern ? format(d, pattern) : `${dayOf(d)}, ${format(d, 'h:mm a')}`;
+};
+// Status words arrive as raw values ("on_hold"); chips show them in sentence case.
+const sentence = (s) => (s ? `${s.charAt(0).toUpperCase()}${s.slice(1).replace(/_/g, ' ')}` : s);
 const soldOf = (e) => (e.tiers || []).reduce((a, t) => a + (t.sold_count || 0), 0);
 // Org events come through serialize_event (start_date/end_date); the
 // sales and gate payloads carry the columns (starts_at/ends_at).
@@ -65,7 +76,7 @@ function LoadError({ error, onRetry, what = 'this' }) {
   return (
     <div className="ws-error" role="alert">
       <span>{errorInfo(error, `Couldn't load ${what}.`).message}</span>
-      <Button variant="secondary" onClick={onRetry}>Try again</Button>
+      <Button variant="secondary" size="sm" onClick={onRetry}>Retry</Button>
     </div>
   );
 }
@@ -81,7 +92,7 @@ function Empty({ title, children }) {
 
 function TableSkeleton({ rows = 5 }) {
   return (
-    <div aria-busy="true" aria-label="Loading" style={{ display: 'grid', gap: 'var(--space-sm)' }}>
+    <div className="org-skel" aria-busy="true" aria-label="Loading">
       {Array.from({ length: rows }, (_, i) => <Skeleton key={i} height={44} />)}
     </div>
   );
@@ -101,8 +112,8 @@ function EventPicker({ events, label = 'Event' }) {
   const [params, setParams] = useSearchParams();
   const value = params.get('event') || '';
   return (
-    <label className="ws-row" style={{ gap: 'var(--space-sm)' }}>
-      <span className="type-label-mono">{label}</span>
+    <label className="org-field">
+      <span className="org-field__label">{label}</span>
       <select
         className="ws-field"
         value={value}
@@ -110,7 +121,7 @@ function EventPicker({ events, label = 'Event' }) {
       >
         <option value="" disabled>Choose an event</option>
         {events.map((e) => (
-          <option key={e.id} value={e.id}>{e.title} · {when(startOf(e), 'd MMM')}</option>
+          <option key={e.id} value={e.id}>{e.title} · {day(startOf(e))}</option>
         ))}
       </select>
     </label>
@@ -165,13 +176,13 @@ export function OrgOverviewPage() {
         sub={org ? `You're ${ROLE_LABELS[org.role] === 'Owner' ? 'the' : 'a'} ${ROLE_LABELS[org.role] || org.role} here.` : null}
       >
         {can(CAPS.EVENTS_EDIT) && (
-          <Link className="btn btn--primary" to={`/org/${orgId}/events/new`}>Create event</Link>
+          <Link className="btn btn--primary btn--sm" to={`/org/${orgId}/events/new`}>Create event</Link>
         )}
       </Head>
 
       <section className="ws-metrics" aria-label="Summary">
-        <Metric value={eventsQuery.isLoading ? '…' : events.length} label="Events" />
-        <Metric value={eventsQuery.isLoading ? '…' : upcoming.length} label="Upcoming" />
+        <Metric value={eventsQuery.isLoading ? '…' : events.length.toLocaleString('en-IN')} label="Events" />
+        <Metric value={eventsQuery.isLoading ? '…' : upcoming.length.toLocaleString('en-IN')} label="Upcoming" />
         {can(CAPS.SALES_VIEW) && (
           <>
             <Metric value={salesQuery.data ? salesQuery.data.totals.tickets.toLocaleString('en-IN') : '…'} label="Tickets sold" />
@@ -181,7 +192,9 @@ export function OrgOverviewPage() {
       </section>
 
       <section aria-labelledby="next-up">
-        <h2 id="next-up" className="type-label-mono" style={{ marginBottom: 'var(--space-md)' }}>Next up</h2>
+        <div className="org-section-head">
+          <h2 id="next-up" className="org-section-title">Next up</h2>
+        </div>
         {eventsQuery.isLoading ? (
           <TableSkeleton rows={3} />
         ) : eventsQuery.isError ? (
@@ -191,20 +204,20 @@ export function OrgOverviewPage() {
             {can(CAPS.EVENTS_EDIT) ? 'Create an event to start selling tickets.' : 'Upcoming events will show here.'}
           </Empty>
         ) : (
-          <ul role="list" style={{ display: 'grid', gap: 'var(--space-md)' }}>
+          <ul role="list" className="org-list">
             {upcoming.slice(0, 5).map((e) => (
-              <li key={e.id} className="ws-card ws-row" style={{ justifyContent: 'space-between' }}>
-                <div style={{ minWidth: 0 }}>
-                  <p style={{ fontWeight: 700 }}>{e.title}</p>
-                  <p className="type-body-xs">{when(startOf(e))} · {soldOf(e)} sold</p>
+              <li key={e.id} className="ws-card org-next">
+                <div className="org-next__main">
+                  <p className="org-next__title">{e.title}</p>
+                  <p className="org-next__meta">{when(startOf(e))} · {soldOf(e).toLocaleString('en-IN')} sold</p>
                 </div>
-                <div className="ws-row">
+                <div className="org-actions">
                   {e.state && <EventStateChip state={e.state} />}
                   {can(CAPS.EVENTS_EDIT) && (
-                    <Link className="btn btn--secondary" to={`/org/${orgId}/events/${e.id}/manage`}>Manage</Link>
+                    <Link className="btn btn--secondary btn--sm" to={`/org/${orgId}/events/${e.id}/manage`}>Manage</Link>
                   )}
                   {canGate && (
-                    <Link className="btn btn--ghost" to={`/org/${orgId}/gate?event=${e.id}`}>Gate</Link>
+                    <Link className="btn btn--ghost btn--sm" to={`/org/${orgId}/gate?event=${e.id}`}>Gate</Link>
                   )}
                 </div>
               </li>
@@ -228,7 +241,7 @@ export function OrgEventsListPage() {
     <DashboardShell orgId={orgId} sidebarType="organizer">
       <Head title="Events" sub="Every event this organization runs, drafts included.">
         {can(CAPS.EVENTS_EDIT) && (
-          <Link className="btn btn--primary" to={`/org/${orgId}/events/new`}>Create event</Link>
+          <Link className="btn btn--primary btn--sm" to={`/org/${orgId}/events/new`}>Create event</Link>
         )}
       </Head>
       {!can(CAPS.EVENTS_EDIT) ? (
@@ -253,10 +266,10 @@ export function OrgEventsListPage() {
                   <td>{e.state && <EventStateChip state={e.state} />}</td>
                   <td className="num">{soldOf(e).toLocaleString('en-IN')}</td>
                   <td>
-                    <div className="ws-row" style={{ justifyContent: 'flex-end' }}>
-                      <Link className="btn btn--secondary" to={`/org/${orgId}/events/${e.id}/manage`}>Manage</Link>
-                      <Link className="btn btn--ghost" to={`/org/${orgId}/gate?event=${e.id}`}>Gate</Link>
-                      <Link className="btn btn--ghost" to={`/events/${e.id}`}>Public page</Link>
+                    <div className="org-actions org-actions--end">
+                      <Link className="btn btn--secondary btn--sm" to={`/org/${orgId}/events/${e.id}/manage`}>Manage</Link>
+                      <Link className="btn btn--ghost btn--sm" to={`/org/${orgId}/gate?event=${e.id}`}>Gate</Link>
+                      <Link className="btn btn--ghost btn--sm" to={`/events/${e.id}`}>Public page</Link>
                     </div>
                   </td>
                 </tr>
@@ -306,10 +319,10 @@ export function OrgAttendeesPage() {
         <Empty title="No events yet">Attendees appear here once an event sells tickets.</Empty>
       ) : (
         <>
-          <div className="ws-row" style={{ marginBottom: 'var(--space-xl)' }}>
+          <div className="ws-row org-filters">
             <EventPicker events={events} />
-            <label className="ws-row" style={{ gap: 'var(--space-sm)' }}>
-              <span className="type-label-mono">Booking code</span>
+            <label className="org-field">
+              <span className="org-field__label">Booking code</span>
               <input
                 className="ws-field"
                 type="search"
@@ -340,9 +353,9 @@ export function OrgAttendeesPage() {
                     {rows.map((a) => (
                       <tr key={a.ticket_id}>
                         <td>{a.holder}</td>
-                        <td><code>{a.booking_code}</code></td>
+                        <td><code className="mono">{a.booking_code}</code></td>
                         <td>{a.tier || '—'}</td>
-                        <td><span className="ws-pill">{a.status}</span></td>
+                        <td><span className="ws-pill">{sentence(a.status)}</span></td>
                         <td>
                           {a.checked_in
                             ? <span className="ws-pill ws-pill--ok">In</span>
@@ -354,8 +367,8 @@ export function OrgAttendeesPage() {
                 </table>
               </div>
               {attendees.hasNextPage && (
-                <div style={{ marginTop: 'var(--space-lg)', textAlign: 'center' }}>
-                  <Button variant="secondary" isLoading={attendees.isFetchingNextPage} onClick={() => attendees.fetchNextPage()}>
+                <div className="org-more">
+                  <Button variant="secondary" size="sm" isLoading={attendees.isFetchingNextPage} onClick={() => attendees.fetchNextPage()}>
                     Load more
                   </Button>
                 </div>
@@ -395,7 +408,7 @@ export function OrgSalesPage() {
           <section className="ws-metrics" aria-label="Totals">
             <Metric value={data.totals.tickets.toLocaleString('en-IN')} label="Tickets sold" />
             <Metric value={money(data.totals.revenue)} label="Gross revenue" />
-            <Metric value={data.events.length} label="Events" />
+            <Metric value={data.events.length.toLocaleString('en-IN')} label="Events" />
           </section>
           {data.events.length === 0 ? (
             <Empty title="No sales yet">Sales show here once an event has paid orders.</Empty>
@@ -404,19 +417,37 @@ export function OrgSalesPage() {
               <table className="ws-table">
                 <caption className="visually-hidden">Sales by event</caption>
                 <thead>
-                  <tr><th>Event</th><th>Starts</th><th className="num">Sold</th><th className="num">Capacity</th><th className="num">Revenue</th></tr>
+                  <tr><th>Event</th><th>Starts</th><th className="num">Sold</th><th className="num">Capacity</th><th className="org-fill">Fill</th><th className="num">Revenue</th></tr>
                 </thead>
                 <tbody>
                   {data.events.map((e) => (
                     <tr key={e.id}>
                       <td><strong>{e.title}</strong></td>
-                      <td>{when(e.starts_at, 'd MMM yyyy')}</td>
+                      <td>{day(e.starts_at)}</td>
                       <td className="num">{e.tickets.toLocaleString('en-IN')}</td>
                       <td className="num">{e.capacity ? e.capacity.toLocaleString('en-IN') : '—'}</td>
+                      <td className="org-fill">
+                        {/* Sold against capacity, drawn; the numbers sit in the two cells before it. */}
+                        {e.capacity ? (
+                          <span className="tier-budget__bar" aria-hidden="true">
+                            <span className="tier-budget__fill" style={{ width: `${Math.min(100, (e.tickets / e.capacity) * 100)}%` }} />
+                          </span>
+                        ) : '—'}
+                      </td>
                       <td className="num">{money(e.revenue)}</td>
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr>
+                    <th scope="row">Total</th>
+                    <td />
+                    <td className="num">{data.totals.tickets.toLocaleString('en-IN')}</td>
+                    <td />
+                    <td />
+                    <td className="num">{money(data.totals.revenue)}</td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           )}
@@ -485,26 +516,25 @@ export function OrgTeamPage() {
         <>
           {manage && (
             <form
-              className="ws-card"
-              style={{ marginBottom: 'var(--space-2xl)', display: 'grid', gap: 'var(--space-md)' }}
+              className="ws-card org-team-form"
               onSubmit={(e) => { e.preventDefault(); if (email.includes('@')) add.mutate(); }}
             >
-              <h2 className="type-heading-md">Add someone</h2>
-              <p className="type-body-sm">They need a Festify account first: ask them to sign in once.</p>
-              <div className="ws-row">
-                <label style={{ flex: '1 1 240px', display: 'grid', gap: 4 }}>
-                  <span className="type-label-mono">Email</span>
+              <h2 className="org-section-title">Add someone</h2>
+              <p className="org-small">They need a Festify account first: ask them to sign in once.</p>
+              <div className="ws-row org-team-form__row">
+                <label className="org-field org-field--grow">
+                  <span className="org-field__label">Email</span>
                   <input className="ws-field" type="email" required autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
                 </label>
-                <label style={{ display: 'grid', gap: 4 }}>
-                  <span className="type-label-mono">Role</span>
+                <label className="org-field">
+                  <span className="org-field__label">Role</span>
                   <select className="ws-field" value={role} onChange={(e) => setRole(e.target.value)}>
                     {ROLE_ORDER.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
                   </select>
                 </label>
-                <Button type="submit" variant="primary" isLoading={add.isPending} style={{ alignSelf: 'end' }}>Add</Button>
+                <Button type="submit" variant="primary" size="sm" isLoading={add.isPending}>Add</Button>
               </div>
-              <p className="type-body-xs">{ROLE_LABELS[role]}: {ROLE_HELP[role]}</p>
+              <p className="org-small">{ROLE_LABELS[role]}: {ROLE_HELP[role]}</p>
             </form>
           )}
 
@@ -527,7 +557,7 @@ export function OrgTeamPage() {
                       <tr key={m.id}>
                         <td>
                           <strong>{name}</strong>
-                          {m.user?.email && m.user.full_name && <div className="type-body-xs">{m.user.email}</div>}
+                          {m.user?.email && m.user.full_name && <span className="org-cell-sub">{m.user.email}</span>}
                         </td>
                         <td>
                           {manage ? (
@@ -541,13 +571,14 @@ export function OrgTeamPage() {
                               {ROLE_ORDER.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
                             </select>
                           ) : (
-                            <span className="ws-pill">{ROLE_LABELS[m.role] || m.role}</span>
+                            <span className="org-role">{ROLE_LABELS[m.role] || m.role}</span>
                           )}
                         </td>
-                        <td style={{ textAlign: 'right' }}>
+                        <td className="org-cell-end">
                           {manage && (
                             <Button
                               variant="ghost"
+                              size="sm"
                               ariaLabel={`Remove ${name}`}
                               isDisabled={remove.isPending}
                               onClick={() => { if (window.confirm(`Remove ${name} from the team?`)) remove.mutate(m.id); }}
@@ -649,18 +680,18 @@ function GateLinks({ eventId }) {
 
   const rows = links.data ?? [];
   return (
-    <section className="ws-card" aria-labelledby="gate-links" style={{ display: 'grid', gap: 'var(--space-md)' }}>
-      <h2 id="gate-links" className="type-heading-md">Scanner links</h2>
-      <p className="type-body-sm">
+    <section className="ws-card org-links" aria-labelledby="gate-links">
+      <h2 id="gate-links" className="org-section-title">Scanner links</h2>
+      <p className="org-small">
         A link lets a volunteer&apos;s phone scan this event without a Festify account, offline too.
         Anyone with the link can scan, so share it only with gate staff, and revoke it when they&apos;re done.
       </p>
-      <form className="ws-row" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
-        <label style={{ flex: '1 1 200px', display: 'grid', gap: 4 }}>
-          <span className="type-label-mono">Label (optional)</span>
+      <form className="ws-row org-links__form" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
+        <label className="org-field org-field--grow">
+          <span className="org-field__label">Label (optional)</span>
           <input className="ws-field" maxLength={60} placeholder="e.g. North gate, phone 2" value={label} onChange={(e) => setLabel(e.target.value)} />
         </label>
-        <Button type="submit" variant="primary" isLoading={create.isPending} style={{ alignSelf: 'end' }}>New link</Button>
+        <Button type="submit" variant="primary" size="sm" isLoading={create.isPending}>New link</Button>
       </form>
 
       {fresh && (
@@ -668,8 +699,8 @@ function GateLinks({ eventId }) {
           <p><strong>Copy this now.</strong> It is shown once and can&apos;t be retrieved later.</p>
           <input className="ws-field" readOnly value={fresh} onFocus={(e) => e.target.select()} aria-label="New scanner link" />
           <div className="ws-row">
-            <Button variant="secondary" onClick={copy}>Copy link</Button>
-            <Button variant="ghost" onClick={() => setFresh(null)}>Done</Button>
+            <Button variant="secondary" size="sm" onClick={copy}>Copy link</Button>
+            <Button variant="ghost" size="sm" onClick={() => setFresh(null)}>Done</Button>
           </div>
         </div>
       )}
@@ -679,21 +710,21 @@ function GateLinks({ eventId }) {
       ) : links.isError ? (
         <LoadError error={links.error} onRetry={links.refetch} what="links" />
       ) : rows.length === 0 ? (
-        <p className="type-body-xs">No links yet.</p>
+        <p className="org-small">No links yet.</p>
       ) : (
-        <ul role="list" style={{ display: 'grid', gap: 'var(--space-sm)' }}>
+        <ul role="list" className="org-links__list">
           {rows.map((l) => (
-            <li key={l.id} className="ws-row" style={{ justifyContent: 'space-between', borderTop: 'var(--border-hairline)', paddingTop: 'var(--space-sm)' }}>
+            <li key={l.id} className="org-links__row">
               <div>
-                <strong>{l.label || 'Unlabelled link'}</strong>
-                <div className="type-body-xs">
+                <p className="org-links__name">{l.label || 'Unlabelled link'}</p>
+                <p className="org-small tnum">
                   Created {when(l.created_at)} · {l.last_used_at ? `last used ${when(l.last_used_at)}` : 'not used yet'}
-                </div>
+                </p>
               </div>
               {l.revoked_at ? (
                 <span className="ws-pill ws-pill--bad">Revoked</span>
               ) : (
-                <Button variant="ghost" isDisabled={revoke.isPending} onClick={() => revoke.mutate(l.id)}>Revoke</Button>
+                <Button variant="ghost" size="sm" isDisabled={revoke.isPending} onClick={() => revoke.mutate(l.id)}>Revoke</Button>
               )}
             </li>
           ))}
@@ -728,7 +759,7 @@ export function OrgGatePage() {
     <DashboardShell orgId={orgId} sidebarType="organizer">
       <Head title="Gate" sub="Check-in counts as they happen, and the switches for the door.">
         {event && can(CAPS.SCANNER_USE) && (
-          <Link className="btn btn--primary" to={`/gate/${event.id}`}>Open scanner</Link>
+          <Link className="btn btn--primary btn--sm" to={`/gate/${event.id}`}>Open scanner</Link>
         )}
       </Head>
       {!allowed ? (
@@ -740,8 +771,8 @@ export function OrgGatePage() {
       ) : events.length === 0 ? (
         <Empty title="No events yet">The gate opens per event.</Empty>
       ) : (
-        <div style={{ display: 'grid', gap: 'var(--space-2xl)' }}>
-          <div className="ws-row" style={{ justifyContent: 'space-between' }}>
+        <div className="org-stack">
+          <div className="ws-row org-gate-bar">
             <EventPicker events={events} />
             <span className={`ws-pill ${live === 'open' ? 'ws-pill--ok' : 'ws-pill--warn'}`} role="status" aria-live="polite">
               <span className="ws-dot" aria-hidden="true" /> {liveLabel}
@@ -760,8 +791,8 @@ export function OrgGatePage() {
                 <Metric value={s.tickets_issued.toLocaleString('en-IN')} label="Tickets" />
               </section>
 
-              <section className="ws-card" aria-labelledby="gate-switches" style={{ display: 'grid', gap: 'var(--space-md)' }}>
-                <h2 id="gate-switches" className="type-heading-md">Door</h2>
+              <section className="ws-card org-door" aria-labelledby="gate-switches">
+                <h2 id="gate-switches" className="org-section-title">Door</h2>
                 <div className="ws-row">
                   <span className={`ws-pill ${s.gate_open ? 'ws-pill--ok' : ''}`}>Gate {s.gate_open ? 'open' : 'closed'}</span>
                   <span className={`ws-pill ${s.qr_revealed ? 'ws-pill--ok' : ''}`}>QR codes {s.qr_revealed ? 'visible to holders' : 'hidden'}</span>
@@ -769,33 +800,35 @@ export function OrgGatePage() {
                 {control ? (
                   <div className="ws-row">
                     {s.gate_open ? (
-                      <Button variant="secondary" isLoading={act.isPending} onClick={() => act.mutate(gateApi.close)}>Close gate</Button>
+                      <Button variant="secondary" size="sm" isLoading={act.isPending} onClick={() => act.mutate(gateApi.close)}>Close gate</Button>
                     ) : (
-                      <Button variant="primary" isLoading={act.isPending} onClick={() => act.mutate(gateApi.open)}>Open gate</Button>
+                      <Button variant="primary" size="sm" isLoading={act.isPending} onClick={() => act.mutate(gateApi.open)}>Open gate</Button>
                     )}
                     {s.qr_revealed ? (
-                      <Button variant="ghost" isDisabled={act.isPending} onClick={() => act.mutate(gateApi.hideQr)}>Hide QR codes</Button>
+                      <Button variant="ghost" size="sm" isDisabled={act.isPending} onClick={() => act.mutate(gateApi.hideQr)}>Hide QR codes</Button>
                     ) : (
-                      <Button variant="ghost" isDisabled={act.isPending} onClick={() => act.mutate(gateApi.revealQr)}>Show QR codes</Button>
+                      <Button variant="ghost" size="sm" isDisabled={act.isPending} onClick={() => act.mutate(gateApi.revealQr)}>Show QR codes</Button>
                     )}
                   </div>
                 ) : (
-                  <p className="type-body-xs">A Manager or the Owner opens and closes the gate.</p>
+                  <p className="org-small">A Manager or the Owner opens and closes the gate.</p>
                 )}
               </section>
             </>
           )}
 
           <section aria-labelledby="gate-alerts">
-            <h2 id="gate-alerts" className="type-label-mono" style={{ marginBottom: 'var(--space-md)' }}>Alerts</h2>
+            <div className="org-section-head">
+              <h2 id="gate-alerts" className="org-section-title">Alerts</h2>
+            </div>
             {alerts.length === 0 ? (
-              <p className="type-body-xs">Repeat, invalid and blocked scans show up here as they happen.</p>
+              <p className="org-small">Repeat, invalid and blocked scans show up here as they happen.</p>
             ) : (
-              <ul role="log" aria-live="polite" style={{ display: 'grid', gap: 'var(--space-sm)' }}>
+              <ul role="log" aria-live="polite" className="org-list org-stack--tight">
                 {alerts.map((a) => (
-                  <li key={a.client_scan_id} className="ws-row ws-card" style={{ padding: 'var(--space-md) var(--space-lg)' }}>
+                  <li key={a.client_scan_id} className="ws-row ws-card org-alert">
                     <span className={`ws-pill ${a.outcome === 'duplicate' ? 'ws-pill--warn' : 'ws-pill--bad'}`}>{ALERT_TEXT[a.outcome] || a.outcome}</span>
-                    <span className="type-body-xs">
+                    <span className="org-alert__meta">
                       {when(a.scanned_at, 'h:mm:ss a')}{a.gate_id ? ` · ${a.gate_id}` : ''}{a.day_number > 1 ? ` · day ${a.day_number}` : ''}
                     </span>
                   </li>
@@ -839,7 +872,7 @@ export function OrgPayoutsPage() {
             <Metric value={money(data.simulated_pending_total)} label="Pending (not sent)" />
             <Metric value={money(data.actually_transferred_total)} label="Transferred" />
           </section>
-          <p className="type-body-sm" style={{ marginBottom: 'var(--space-xl)' }}>
+          <p className="org-muted org-payout-note">
             Payments run in test mode: pending amounts are what would be transferred once payouts go live. No money has moved.
           </p>
           {data.ledger.length === 0 ? (
@@ -853,11 +886,11 @@ export function OrgPayoutsPage() {
                 <tbody>
                   {data.ledger.map((r) => (
                     <tr key={r.id}>
-                      <td>{when(r.created_at, 'd MMM yyyy')}</td>
+                      <td>{day(r.created_at)}</td>
                       <td className="num">{money(r.gross_amount)}</td>
                       <td className="num">{money(r.platform_fee)}</td>
                       <td className="num">{money(r.net_amount)}</td>
-                      <td><span className={`ws-pill ${r.status === 'transferred' ? 'ws-pill--ok' : ''}`}>{r.status}</span></td>
+                      <td><span className={`ws-pill ${r.status === 'transferred' ? 'ws-pill--ok' : ''}`}>{sentence(r.status)}</span></td>
                     </tr>
                   ))}
                 </tbody>

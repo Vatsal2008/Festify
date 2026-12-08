@@ -2,10 +2,10 @@
 // person at the gate doesn't have to read the screen in a loud queue.
 let ctx;
 
-function tone(freq, start, duration) {
+function tone(freq, start, duration, type = 'sine') {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
-  osc.type = 'sine';
+  osc.type = type;
   osc.frequency.value = freq;
   gain.gain.setValueAtTime(0.0001, ctx.currentTime + start);
   gain.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + start + 0.01);
@@ -15,10 +15,16 @@ function tone(freq, start, duration) {
   osc.stop(ctx.currentTime + start + duration + 0.02);
 }
 
+// As on the gate results board. A tone covers more than one result
+// (warn: already scanned or not checked; bad: blocked or invalid), so
+// each plays the board's pattern for the first of those.
 const PATTERNS = {
-  ok: { tones: [[880, 0, 0.12], [1320, 0.12, 0.14]], vibrate: [60] },
-  warn: { tones: [[520, 0, 0.14], [520, 0.22, 0.14]], vibrate: [80, 80, 80] },
-  bad: { tones: [[220, 0, 0.4]], vibrate: [250, 100, 250] },
+  // Admitted: one bright ding, one 80 ms tap.
+  ok: { tones: [[1320, 0, 0.3]], vibrate: [80] },
+  // Already scanned: two short low beeps, two 120 ms pulses.
+  warn: { tones: [[440, 0, 0.12], [440, 0.2, 0.12]], vibrate: [120, 100, 120] },
+  // Blocked: one long low buzz (600 ms), one 400 ms buzz.
+  bad: { tones: [[150, 0, 0.6, 'square']], vibrate: [400] },
 };
 
 export function signal(tone_, { sound = true } = {}) {
@@ -29,7 +35,7 @@ export function signal(tone_, { sound = true } = {}) {
   try {
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     if (ctx.state === 'suspended') ctx.resume();
-    p.tones.forEach(([f, s, d]) => tone(f, s, d));
+    p.tones.forEach(([f, s, d, type]) => tone(f, s, d, type));
   } catch {
     /* no audio on this device: the colour and the buzz still work */
   }

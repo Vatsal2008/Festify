@@ -1,18 +1,54 @@
-// pages/admin/AdminPages.jsx — College Admin + Super Admin pages with SVG vector icons & interactive analytics
+// pages/admin/AdminPages.jsx — College Admin + Super Admin pages in the control-booth look
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { format } from 'date-fns';
 import { DashboardShell } from '@/components/layout';
 import { EventStateChip } from '@/components/domain';
 import Button from '@/components/primitives/Button';
-import Badge from '@/components/primitives/Badge';
 import { Avatar } from '@/components/primitives/Primitives';
 import { useToast } from '@/store/uiStore';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { platformApi, adminApi, supportApi, theftApi, eventsApi, collegeAdminApi, mediaMaintenanceApi } from '@/lib/api/endpoints';
 import { apiError } from '@/lib/api/client';
 import { queryKeys } from '@/constants/queryKeys';
-import { ZapIcon, PlusIcon, BarChartIcon } from '@/components/icons/Icons';
+import { ZapIcon, PlusIcon } from '@/components/icons/Icons';
 import '@/pages/pages.css';
+
+// ── Display helpers ──────────────────────────────────────────────
+const toDate = (v) => {
+  const d = v ? new Date(v) : null;
+  return d && !Number.isNaN(d.getTime()) ? d : null;
+};
+const thisYear = (d) => d.getFullYear() === new Date().getFullYear();
+/** "Sat 12 Dec", with the year only when it is not this one. */
+const fmtDay = (v) => {
+  const d = toDate(v);
+  return d ? format(d, thisYear(d) ? 'EEE d MMM' : 'EEE d MMM yyyy') : '—';
+};
+/** "Mon 7 Dec, 4:14 PM", with the year only when it is not this one. */
+const fmtWhen = (v) => {
+  const d = toDate(v);
+  return d ? format(d, thisYear(d) ? 'EEE d MMM, h:mm a' : 'EEE d MMM yyyy, h:mm a') : '—';
+};
+/** Status words in sentence case: "on_hold" -> "On hold". */
+const word = (s) => (s ? `${s[0].toUpperCase()}${s.slice(1)}`.replace(/_/g, ' ') : s);
+
+/** Error block with the circled mark and a Retry. */
+function LoadError({ title, error, onRetry }) {
+  return (
+    <div className="empty-state empty-state--error" role="alert">
+      <span className="empty-state__mark" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v6M12 17h.01" />
+        </svg>
+      </span>
+      <h2 className="empty-state__title">{title}</h2>
+      <p className="empty-state__sub">{apiError(error)}</p>
+      <Button variant="primary" onClick={onRetry}>Retry</Button>
+    </div>
+  );
+}
 
 // ── College Admin Login ──────────────────────────────────────────
 export function CollegeAdminLoginPage() {
@@ -30,21 +66,21 @@ export function CollegeAdminLoginPage() {
   };
 
   return (
-    <div className="login-page">
-      <div className="login-card">
+    <div className="adm-login on-ink">
+      <div className="adm-login__card">
         <div>
-          <p className="login-card__logo">Fest<span>ify</span></p>
-          <p className="type-label-mono" style={{ color: 'var(--color-accent)', marginTop: 'var(--space-sm)' }}>College Admin Portal</p>
+          <p className="adm-login__logo">Fest<span>ify</span></p>
+          <p className="label-tracked adm-login__kicker">College Admin Portal</p>
         </div>
-        <h1 className="login-card__title">Admin Sign In</h1>
-        <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)', width: '100%' }}>
+        <h1 className="adm-login__title">Admin Sign In</h1>
+        <form onSubmit={handleLogin} className="adm-login__form">
           <input type="email" className="input-field" placeholder="admin@college.edu" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} required />
           <input type="password" className="input-field" placeholder="Password" value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} required />
           <Button type="submit" variant="primary" fullWidth isLoading={loading}>Sign In</Button>
         </form>
-        <div style={{ borderTop: '1px solid rgba(251, 247, 240,0.15)', paddingTop: 'var(--space-lg)' }}>
+        <div className="adm-login__foot">
           <Button variant="ghost-canvas" size="sm" fullWidth onClick={() => handleLogin()}>
-            ⚡ Quick Demo Sign In as College Admin
+            Quick Demo Sign In as College Admin
           </Button>
         </div>
       </div>
@@ -53,6 +89,8 @@ export function CollegeAdminLoginPage() {
 }
 
 // ── College Admin: Applications ───────────────────────────────────
+const APP_TONE = { approved: 'ok', rejected: 'stop', pending: 'wait' };
+
 export function CollegeAdminApplicationsPage() {
   const toast = useToast();
   const qc = useQueryClient();
@@ -88,46 +126,49 @@ export function CollegeAdminApplicationsPage() {
   const pending = apps.filter(a => a.status === 'pending');
   const decided = apps.filter(a => a.status !== 'pending');
 
-  const fmt = (v) => { try { return new Date(v).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return v ?? '—'; } };
-
   const Row = ({ app }) => (
-    <tr key={app.id}>
-      <td>
-        <strong>{app.applicant?.full_name || 'Unknown applicant'}</strong><br />
-        <span style={{ color: 'rgba(22, 16, 31,0.68)', fontSize: 12 }}>{app.applicant?.email}</span>
-      </td>
-      <td>{app.college?.name || <span style={{ opacity: 0.5 }}>No college</span>}</td>
-      <td>{app.routed_to === 'college_admin' ? 'College admin' : 'Festify team'}</td>
-      <td style={{ color: 'rgba(22, 16, 31,0.65)' }}>{fmt(app.created_at)}</td>
-      <td>
-        <Badge variant={app.status === 'approved' ? 'success' : app.status === 'rejected' ? 'error' : 'warning'}>
-          {app.status}
-        </Badge>
-      </td>
-      <td>
-        {app.status === 'pending' && (
-          <div className="admin-actions">
-            <Button variant="primary" size="sm" isLoading={decide.isPending && decide.variables?.id === app.id}
-              onClick={() => decide.mutate({ id: app.id, approve: true })}>Approve</Button>
-            <Button variant="danger" size="sm"
-              onClick={() => decide.mutate({ id: app.id, approve: false })}>Reject</Button>
-          </div>
-        )}
-      </td>
-    </tr>
+    <li className="adm-item">
+      <div className="adm-item__body">
+        <div className="adm-item__meta">
+          <span className="adm-kind">Organizer application</span>
+          <span className={`status-chip ${APP_TONE[app.status] ? `status-chip--${APP_TONE[app.status]}` : ''}`}>
+            {word(app.status)}
+          </span>
+          <span className="adm-when tnum">{fmtWhen(app.created_at)}</span>
+        </div>
+        <strong className="adm-item__title">{app.applicant?.full_name || 'Unknown applicant'}</strong>
+        <dl className="adm-facts tnum">
+          <dt>Email</dt><dd>{app.applicant?.email || '—'}</dd>
+          <dt>College</dt><dd>{app.college?.name || <span className="adm-muted">No college</span>}</dd>
+          <dt>Reviewed by</dt><dd>{app.routed_to === 'college_admin' ? 'College admin' : 'Festify team'}</dd>
+        </dl>
+      </div>
+      {app.status === 'pending' && (
+        <div className="adm-item__actions">
+          <Button variant="primary" size="sm" isLoading={decide.isPending && decide.variables?.id === app.id}
+            onClick={() => decide.mutate({ id: app.id, approve: true })}>Approve</Button>
+          <Button variant="secondary" size="sm"
+            onClick={() => decide.mutate({ id: app.id, approve: false })}>Reject</Button>
+        </div>
+      )}
+    </li>
   );
 
   return (
     <DashboardShell orgId={null} sidebarType={isSuper ? 'super-admin' : 'college-admin'}>
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <h1 className="type-display-md" style={{ marginBottom: 'var(--space-sm)' }}>Organizer applications</h1>
-        <p className="type-body-md" style={{ color: 'rgba(22,16,31,0.65)', marginBottom: 'var(--space-2xl)' }}>
-          {isSuper
-            ? 'Every application across the platform, including those with no college.'
-            : 'Applications from students at your college.'}
-        </p>
+      <div className="adm">
+        <header className="ws-head">
+          <div>
+            <h1>Organizer applications</h1>
+            <p>
+              {isSuper
+                ? 'Every application across the platform, including those with no college.'
+                : 'Applications from students at your college.'}
+            </p>
+          </div>
+        </header>
 
-        {rolesQuery.isLoading && <p className="type-body-md">Checking your access…</p>}
+        {rolesQuery.isLoading && <p className="adm-status" role="status">Checking your access…</p>}
 
         {!rolesQuery.isLoading && !isSuper && !collegeId && (
           <div className="empty-state">
@@ -139,11 +180,7 @@ export function CollegeAdminApplicationsPage() {
         )}
 
         {appsQuery.isError && (
-          <div className="empty-state" role="alert">
-            <h2 className="empty-state__title">Couldn&apos;t load applications</h2>
-            <p className="empty-state__sub">{apiError(appsQuery.error)}</p>
-            <Button variant="primary" onClick={() => appsQuery.refetch()}>Try again</Button>
-          </div>
+          <LoadError title="Couldn't load applications" error={appsQuery.error} onRetry={() => appsQuery.refetch()} />
         )}
 
         {appsQuery.isSuccess && apps.length === 0 && (
@@ -157,30 +194,18 @@ export function CollegeAdminApplicationsPage() {
 
         {apps.length > 0 && (
           <>
-            <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-md)' }}>
-              Pending ({pending.length})
-            </h2>
-            <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden', marginBottom: 'var(--space-2xl)' }}>
-              <table className="admin-table">
-                <thead><tr><th>Applicant</th><th>College</th><th>Reviewed by</th><th>Submitted</th><th>Status</th><th>Actions</th></tr></thead>
-                <tbody>
-                  {pending.length > 0
-                    ? pending.map(a => <Row key={a.id} app={a} />)
-                    : <tr><td colSpan={6} style={{ textAlign: 'center', padding: 'var(--space-xl)', opacity: 0.6 }}>Nothing waiting on you.</td></tr>}
-                </tbody>
-              </table>
-            </div>
+            <section className="adm-block">
+              <h2 className="label-tracked adm-h2">Pending <span className="tnum">· {pending.length}</span></h2>
+              {pending.length > 0
+                ? <ul className="adm-queue">{pending.map(a => <Row key={a.id} app={a} />)}</ul>
+                : <div className="ws-empty"><strong>Nothing waiting on you.</strong></div>}
+            </section>
 
             {decided.length > 0 && (
-              <>
-                <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-md)' }}>Decided ({decided.length})</h2>
-                <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-                  <table className="admin-table">
-                    <thead><tr><th>Applicant</th><th>College</th><th>Reviewed by</th><th>Submitted</th><th>Status</th><th></th></tr></thead>
-                    <tbody>{decided.map(a => <Row key={a.id} app={a} />)}</tbody>
-                  </table>
-                </div>
-              </>
+              <section className="adm-block">
+                <h2 className="label-tracked adm-h2">Decided <span className="tnum">· {decided.length}</span></h2>
+                <ul className="adm-queue">{decided.map(a => <Row key={a.id} app={a} />)}</ul>
+              </section>
             )}
           </>
         )}
@@ -227,26 +252,18 @@ export function CollegeAdminEventsPage() {
     onError: (e) => toast.error(apiError(e)),
   });
 
-  const fmt = (v) => {
-    if (!v) return '\u2014';
-    try { return new Date(v).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }
-    catch { return '\u2014'; }
-  };
-
   return (
     <DashboardShell orgId={null} sidebarType="college-admin">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-2xl)', gap: 'var(--space-lg)', flexWrap: 'wrap' }}>
+      <div className="adm">
+        <header className="ws-head">
           <div>
-            <h1 className="type-display-md">College Events</h1>
-            <p className="type-body-sm" style={{ color: 'rgba(22, 16, 31,0.65)', marginTop: 4 }}>
-              Every event run under this college, drafts included.
-            </p>
+            <h1>College Events</h1>
+            <p>Every event run under this college, drafts included.</p>
           </div>
-          <div style={{ display: 'flex', gap: 'var(--space-md)', alignItems: 'center' }}>
+          <div className="adm-head__actions">
             {colleges.length > 1 && (
               <select
-                className="input-field ca__picker"
+                className="ws-field"
                 value={active ?? ''}
                 onChange={(e) => setCollegeId(e.target.value)}
                 aria-label="Choose a college"
@@ -254,11 +271,11 @@ export function CollegeAdminEventsPage() {
                 {colleges.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             )}
-            <Button variant="primary" onClick={() => navigate('/admin/create-event')}>
+            <Button variant="primary" size="sm" onClick={() => navigate('/admin/create-event')}>
               <PlusIcon size={16} /> Create Event
             </Button>
           </div>
-        </div>
+        </header>
 
         {scopeQuery.isSuccess && colleges.length === 0 && (
           <div className="empty-state">
@@ -270,11 +287,7 @@ export function CollegeAdminEventsPage() {
         )}
 
         {eventsQuery.isError && (
-          <div className="empty-state" role="alert">
-            <h2 className="empty-state__title">Couldn&apos;t load events</h2>
-            <p className="empty-state__sub">{apiError(eventsQuery.error)}</p>
-            <Button variant="primary" onClick={() => eventsQuery.refetch()}>Try again</Button>
-          </div>
+          <LoadError title="Couldn't load events" error={eventsQuery.error} onRetry={() => eventsQuery.refetch()} />
         )}
 
         {eventsQuery.isSuccess && events.length === 0 && colleges.length > 0 && (
@@ -285,10 +298,10 @@ export function CollegeAdminEventsPage() {
         )}
 
         {events.length > 0 && (
-          <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-            <table className="admin-table">
+          <div className="ws-table-wrap">
+            <table className="ws-table">
               <thead>
-                <tr><th>Event</th><th>Organizer</th><th>Starts</th><th>Sold</th><th>Status</th><th>Actions</th></tr>
+                <tr><th>Event</th><th>Organizer</th><th>Starts</th><th className="num">Sold</th><th>Status</th><th>Actions</th></tr>
               </thead>
               <tbody>
                 {events.map(e => {
@@ -298,12 +311,12 @@ export function CollegeAdminEventsPage() {
                   return (
                     <tr key={e.id}>
                       <td>
-                        <strong>{e.title}</strong><br/>
-                        <span style={{ color: 'rgba(22, 16, 31,0.68)', fontSize: 12 }}>{e.venue || 'No venue set'}</span>
+                        <strong>{e.title}</strong>
+                        <span className="adm-sub">{e.venue || 'No venue set'}</span>
                       </td>
-                      <td>{e.organizer?.name ?? '\u2014'}</td>
-                      <td style={{ color: 'rgba(22, 16, 31,0.65)' }}>{fmt(e.start_date)}</td>
-                      <td style={{ fontVariantNumeric: 'tabular-nums' }}>
+                      <td>{e.organizer?.name ?? '—'}</td>
+                      <td className="adm-muted">{fmtDay(e.start_date)}</td>
+                      <td className="num">
                         {e.tickets_sold}{e.capacity ? ` / ${e.capacity}` : ''}
                       </td>
                       <td><EventStateChip state={e.state} /></td>
@@ -361,7 +374,7 @@ export function CollegeAdminAnalyticsPage() {
   const monthly = data?.monthly ?? [];
   const maxRev = Math.max(1, ...monthly.map(m => m.revenue));
   const hasRevenue = monthly.some(m => m.revenue > 0);
-  const money = (n) => `\u20b9${Number(n || 0).toLocaleString('en-IN')}`;
+  const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
   // A real file, built from the figures on screen. This used to raise a
   // toast saying the report had downloaded, while producing nothing.
@@ -390,57 +403,49 @@ export function CollegeAdminAnalyticsPage() {
 
   return (
     <DashboardShell orgId={null} sidebarType="college-admin">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-2xl)', flexWrap: 'wrap', gap: 'var(--space-lg)' }}>
+      <div className="adm">
+        <header className="ws-head">
           <div>
-            <h1 className="type-display-md">College Analytics &amp; Reports</h1>
-            <p className="type-body-sm" style={{ color: 'rgba(22, 16, 31,0.65)', marginTop: 4 }}>
-              {data?.college_name ?? 'Loading'} - revenue, ticket sales and what its clubs run.
-            </p>
+            <h1>College Analytics &amp; Reports</h1>
+            <p>{data?.college_name ?? 'Loading'} · revenue, ticket sales and what its clubs run.</p>
           </div>
-          <div style={{ display: 'flex', gap: 'var(--space-md)', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="adm-head__actions">
             {colleges.length > 1 && (
-              <select className="input-field ca__picker" value={active ?? ''}
+              <select className="ws-field" value={active ?? ''}
                 onChange={(e) => setCollegeId(e.target.value)} aria-label="Choose a college">
                 {colleges.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             )}
-            <select className="input-field ca__picker" value={months}
+            <select className="ws-field" value={months}
               onChange={(e) => setMonths(Number(e.target.value))} aria-label="How far back to report">
               {[3, 6, 8, 12, 24].map(m => <option key={m} value={m}>Last {m} months</option>)}
             </select>
             <Button variant="primary" size="sm" onClick={exportCsv} isDisabled={!data}>Export CSV</Button>
           </div>
-        </div>
+        </header>
 
         {statsQuery.isError && (
-          <div className="empty-state" role="alert">
-            <h2 className="empty-state__title">Couldn&apos;t load analytics</h2>
-            <p className="empty-state__sub">{apiError(statsQuery.error)}</p>
-            <Button variant="primary" onClick={() => statsQuery.refetch()}>Try again</Button>
-          </div>
+          <LoadError title="Couldn't load analytics" error={statsQuery.error} onRetry={() => statsQuery.refetch()} />
         )}
 
         {data && (
           <>
             {/* Was 12 clubs, 28 events, 18,400 tickets and Rs 48.2 lakh,
                 none of it read from anything. */}
-            <div style={{ background: 'var(--color-ink)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-2xl)', marginBottom: 'var(--space-2xl)' }}>
-              <div className="dash-metrics">
-                {data.metrics.map(m => (
-                  <div key={m.key} className="dash-metric">
-                    <p className="dash-metric__value">
-                      {m.format === 'currency' ? money(m.value) : Number(m.value).toLocaleString('en-IN')}
-                    </p>
-                    <p className="dash-metric__label">{m.label}</p>
-                  </div>
-                ))}
-              </div>
+            <div className="ws-metrics">
+              {data.metrics.map(m => (
+                <div key={m.key} className="ws-metric">
+                  <p className="ws-metric__value">
+                    {m.format === 'currency' ? money(m.value) : Number(m.value).toLocaleString('en-IN')}
+                  </p>
+                  <p className="ws-metric__label">{m.label}</p>
+                </div>
+              ))}
             </div>
 
             <div className="ca__grid">
-              <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-2xl)', background: 'var(--color-canvas)' }}>
-                <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-2xl)' }}>Revenue by month</h2>
+              <section className="ws-card adm-panel">
+                <h2 className="adm-panel__title">Revenue by month</h2>
                 {hasRevenue ? (
                   <div className="ca__chart">
                     {monthly.map(m => (
@@ -453,36 +458,36 @@ export function CollegeAdminAnalyticsPage() {
                     ))}
                   </div>
                 ) : (
-                  <p className="type-body-sm" style={{ color: 'rgba(22, 16, 31,0.62)' }}>
+                  <p className="adm-help">
                     No tickets have sold in this window, so there is nothing to chart yet.
                   </p>
                 )}
-              </div>
+              </section>
 
-              <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-2xl)', background: 'var(--color-surface-sage)' }}>
-                <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-xl)' }}>
+              <section className="ws-card adm-panel">
+                <h2 className="adm-panel__title">
                   Category share{data.category_basis === 'events' ? ' (by events)' : ''}
                 </h2>
                 {/* Named honestly: with no sales the split is of events
                     listed, not tickets sold. */}
                 {data.categories.length === 0 ? (
-                  <p className="type-body-sm" style={{ color: 'rgba(22, 16, 31,0.62)' }}>No events yet.</p>
+                  <p className="adm-help">No events yet.</p>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
+                  <ul className="adm-share">
                     {data.categories.map(cat => (
-                      <div key={cat.name}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                          <span className="type-body-sm" style={{ fontWeight: 600 }}>{cat.name}</span>
-                          <span className="type-label-mono">{cat.pct}%</span>
+                      <li key={cat.name}>
+                        <div className="adm-share__head">
+                          <span className="adm-share__name">{cat.name}</span>
+                          <span className="tnum">{cat.pct}%</span>
                         </div>
-                        <div style={{ width: '100%', height: 8, background: 'rgba(22, 16, 31,0.1)', borderRadius: 4, overflow: 'hidden' }}>
-                          <div style={{ width: `${cat.pct}%`, height: '100%', background: 'var(--color-accent)' }} />
-                        </div>
-                      </div>
+                        <span className="adm-share__track">
+                          <span className="adm-share__fill" style={{ width: `${cat.pct}%` }} />
+                        </span>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 )}
-              </div>
+              </section>
             </div>
           </>
         )}
@@ -501,55 +506,59 @@ export function SuperAdminDashboardPage() {
   });
   return (
     <DashboardShell orgId={null} sidebarType="super-admin">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <h1 className="type-display-md" style={{ marginBottom: 'var(--space-2xl)', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <ZapIcon size={28} filled /> Super Admin Dashboard
-        </h1>
-        <div style={{ background: 'var(--color-ink)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-2xl)', marginBottom: 'var(--space-2xl)' }}>
-          <div className="sa-metrics">
-            {/* These were hard-coded -- 23 organisers, Rs 2.4Cr revenue --
-                and had never been connected to anything. A fabricated
-                metric is worse than a missing one: it looks like a
-                measurement, so it gets believed and acted on. */}
-            {(statsQuery.data?.metrics ?? []).map(m => (
-              <div key={m.key} className="dash-metric">
-                <p className="dash-metric__value">
-                  {m.format === 'currency'
-                    ? `₹${Number(m.value || 0).toLocaleString('en-IN')}`
-                    : Number(m.value || 0).toLocaleString('en-IN')}
-                </p>
-                <p className="dash-metric__label">{m.label}</p>
-              </div>
-            ))}
-            {statsQuery.isError && (
-              <p className="dash-metric__label" style={{ gridColumn: '1 / -1' }}>
-                Platform figures are unavailable right now.
-              </p>
-            )}
+      <div className="adm">
+        <header className="ws-head">
+          <div>
+            <h1>Super Admin Dashboard</h1>
           </div>
+        </header>
+        <div className="ws-metrics">
+          {/* These were hard-coded -- 23 organisers, Rs 2.4Cr revenue --
+              and had never been connected to anything. A fabricated
+              metric is worse than a missing one: it looks like a
+              measurement, so it gets believed and acted on. */}
+          {(statsQuery.data?.metrics ?? []).map(m => (
+            <div key={m.key} className="ws-metric">
+              <p className="ws-metric__value">
+                {m.format === 'currency'
+                  ? `₹${Number(m.value || 0).toLocaleString('en-IN')}`
+                  : Number(m.value || 0).toLocaleString('en-IN')}
+              </p>
+              <p className="ws-metric__label">{m.label}</p>
+            </div>
+          ))}
         </div>
-        <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-xl)' }}>Recent Audit Events</h2>
-        <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-          <table className="admin-table">
-            <thead><tr><th>Action</th><th>Actor</th><th>Target</th><th>Time</th></tr></thead>
-            <tbody>
-              {(auditQuery.data ?? []).slice(0, 4).map(log => (
-                <tr key={log.id}>
-                  <td><code style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{log.action_type}</code></td>
-                  <td>{log.actor}</td>
-                  <td style={{ color: 'rgba(22, 16, 31,0.65)' }}>{log.target}</td>
-                  <td style={{ color: 'rgba(22, 16, 31,0.65)', fontSize: 12 }}>{new Date(log.timestamp).toLocaleString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {statsQuery.isError && (
+          <p className="adm-metrics-note">
+            Platform figures are unavailable right now.
+          </p>
+        )}
+        <section className="adm-block">
+          <h2 className="label-tracked adm-h2">Recent Audit Events</h2>
+          <div className="ws-table-wrap">
+            <table className="ws-table">
+              <thead><tr><th>Action</th><th>Actor</th><th>Target</th><th>Time</th></tr></thead>
+              <tbody>
+                {(auditQuery.data ?? []).slice(0, 4).map(log => (
+                  <tr key={log.id}>
+                    <td><code className="adm-code">{log.action_type}</code></td>
+                    <td>{log.actor}</td>
+                    <td className="adm-muted">{log.target}</td>
+                    <td className="adm-muted">{fmtWhen(log.timestamp)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
     </DashboardShell>
   );
 }
 
 // ── Super Admin: College Admins Management ────────────────────────
+const ADMIN_TONE = { active: 'ok', pending: 'wait' };
+
 export function SuperAdminCollegeAdminsPage() {
   const toast = useToast();
   const [collegeAdmins, setCollegeAdmins] = useState([
@@ -571,24 +580,26 @@ export function SuperAdminCollegeAdminsPage() {
 
   return (
     <DashboardShell orgId={null} sidebarType="super-admin">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <h1 className="type-display-md" style={{ marginBottom: 'var(--space-2xl)' }}>College Admins Management</h1>
-        <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-          <table className="admin-table">
+      <div className="adm">
+        <header className="ws-head">
+          <div><h1>College Admins Management</h1></div>
+        </header>
+        <div className="ws-table-wrap">
+          <table className="ws-table">
             <thead>
-              <tr><th>Admin Name</th><th>College / University</th><th>Email</th><th>Events</th><th>Status</th><th>Actions</th></tr>
+              <tr><th>Admin Name</th><th>College / University</th><th>Email</th><th className="num">Events</th><th>Status</th><th>Actions</th></tr>
             </thead>
             <tbody>
               {collegeAdmins.map(admin => (
                 <tr key={admin.id}>
                   <td><strong>{admin.name}</strong></td>
                   <td>{admin.college}</td>
-                  <td style={{ color: 'rgba(22, 16, 31,0.65)' }}>{admin.email}</td>
-                  <td>{admin.events_count}</td>
+                  <td className="adm-muted">{admin.email}</td>
+                  <td className="num">{admin.events_count}</td>
                   <td>
-                    <Badge variant={admin.status === 'active' ? 'success' : admin.status === 'pending' ? 'warning' : 'error'}>
-                      {admin.status}
-                    </Badge>
+                    <span className={`status-chip status-chip--${ADMIN_TONE[admin.status] ?? 'stop'}`}>
+                      {word(admin.status)}
+                    </span>
                   </td>
                   <td>
                     <div className="admin-actions">
@@ -629,19 +640,27 @@ export function SuperAdminOrganizersPage() {
 
   return (
     <DashboardShell orgId={null} sidebarType="super-admin">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <h1 className="type-display-md" style={{ marginBottom: 'var(--space-2xl)' }}>Organizers</h1>
-        <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-          <table className="admin-table">
-            <thead><tr><th>Organizer</th><th>Tier</th><th>Score</th><th>Events</th><th>Status</th><th>Actions</th></tr></thead>
+      <div className="adm">
+        <header className="ws-head">
+          <div><h1>Organizers</h1></div>
+        </header>
+        <div className="ws-table-wrap">
+          <table className="ws-table">
+            <thead><tr><th>Organizer</th><th>Tier</th><th className="num">Score</th><th className="num">Events</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {orgs.map(org => (
                 <tr key={org.id}>
-                  <td><div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-md)' }}><Avatar name={org.name} src={org.avatar} size="sm" /><strong>{org.name}</strong></div></td>
-                  <td><Badge variant={org.trust_tier === 'trusted' ? 'success' : org.trust_tier === 'verified' ? 'info' : 'default'}>{org.trust_tier}</Badge></td>
-                  <td>{(org.score_points ?? 0).toLocaleString()}</td>
-                  <td>{org.successful_events_count ?? 0}</td>
-                  <td><Badge variant={org.banned ? 'error' : 'success'}>{org.banned ? `Banned (${org.ban_stage})` : 'Active'}</Badge></td>
+                  <td><div className="adm-org"><Avatar name={org.name} src={org.avatar} size="sm" /><strong>{org.name}</strong></div></td>
+                  <td>
+                    <span className={`status-chip ${org.trust_tier === 'trusted' ? 'status-chip--ok' : ''}`}>{word(org.trust_tier)}</span>
+                  </td>
+                  <td className="num">{(org.score_points ?? 0).toLocaleString('en-IN')}</td>
+                  <td className="num">{org.successful_events_count ?? 0}</td>
+                  <td>
+                    <span className={`status-chip ${org.banned ? 'status-chip--stop' : 'status-chip--ok'}`}>
+                      {org.banned ? `Banned (${org.ban_stage})` : 'Active'}
+                    </span>
+                  </td>
                   <td>
                     {!org.banned && (
                       <div className="admin-actions">
@@ -661,6 +680,8 @@ export function SuperAdminOrganizersPage() {
 }
 
 // ── Super Admin: Support Tickets ───────────────────────────────────
+const SUPPORT_TONE = { open: 'wait', pending: 'wait', resolved: 'ok', approved: 'ok' };
+
 export function SuperAdminSupportPage() {
   const toast = useToast();
   const qc = useQueryClient();
@@ -685,35 +706,50 @@ export function SuperAdminSupportPage() {
 
   return (
     <DashboardShell orgId={null} sidebarType="super-admin">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <h1 className="type-display-md" style={{ marginBottom: 'var(--space-2xl)' }}>Support Tickets</h1>
-        <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-          <table className="admin-table">
-            <thead><tr><th>Type</th><th>Raised By</th><th>College</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>
-              {tickets.map(t => (
-                <tr key={t.id}>
-                  <td><code style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{t.subject ?? t.kind}</code></td>
-                  <td>{t.raised_by_user?.full_name || t.raised_by_user?.email || '—'}</td>
-                  <td>{t.college || '—'}</td>
-                  <td><Badge variant={['resolved', 'approved'].includes(t.status) ? 'success' : t.status === 'rejected' ? 'default' : 'warning'}>{t.status}</Badge></td>
-                  <td>
-                    {/* Support tickets are stored as 'open'; theft reports as 'pending'. */}
-                    {['open', 'pending'].includes(t.status) && (t.source === 'theft_report' ? (
-                      <div className="admin-actions">
-                        <Button variant="primary" size="sm" isLoading={resolveMutation.isPending && resolveMutation.variables?.id === t.id}
-                          onClick={() => decide(t, true)}>Reissue ticket</Button>
-                        <Button variant="danger" size="sm" onClick={() => decide(t, false)}>Reject</Button>
-                      </div>
-                    ) : (
-                      <Button variant="primary" size="sm" onClick={() => decide(t)}>Resolve</Button>
-                    ))}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <div className="adm">
+        <header className="ws-head">
+          <div>
+            <h1>Support Tickets</h1>
+            <p>Support requests and stolen-ticket reports, open ones first.</p>
+          </div>
+        </header>
+        {ticketsQuery.isSuccess && tickets.length === 0 && (
+          <div className="ws-empty"><strong>Nothing in the queue.</strong></div>
+        )}
+        {tickets.length > 0 && (
+          <ul className="adm-queue">
+            {tickets.map(t => (
+              <li key={t.id} className="adm-item">
+                <div className="adm-item__body">
+                  <div className="adm-item__meta">
+                    <span className="adm-kind">{t.kind}</span>
+                    <span className={`status-chip ${SUPPORT_TONE[t.status] ? `status-chip--${SUPPORT_TONE[t.status]}` : ''}`}>
+                      {word(t.status)}
+                    </span>
+                    {t.created_at && <span className="adm-when tnum">{fmtWhen(t.created_at)}</span>}
+                  </div>
+                  <strong className="adm-item__title">{t.subject ?? t.kind}</strong>
+                  <dl className="adm-facts tnum">
+                    <dt>Raised by</dt><dd>{t.raised_by_user?.full_name || t.raised_by_user?.email || '—'}</dd>
+                    <dt>College</dt><dd>{t.college || '—'}</dd>
+                  </dl>
+                </div>
+                {/* Support tickets are stored as 'open'; theft reports as 'pending'. */}
+                {['open', 'pending'].includes(t.status) && (t.source === 'theft_report' ? (
+                  <div className="adm-item__actions">
+                    <Button variant="primary" size="sm" isLoading={resolveMutation.isPending && resolveMutation.variables?.id === t.id}
+                      onClick={() => decide(t, true)}>Reissue ticket</Button>
+                    <Button variant="secondary" size="sm" onClick={() => decide(t, false)}>Reject</Button>
+                  </div>
+                ) : (
+                  <div className="adm-item__actions">
+                    <Button variant="primary" size="sm" onClick={() => decide(t)}>Resolve</Button>
+                  </div>
+                ))}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </DashboardShell>
   );
@@ -750,26 +786,29 @@ export function SuperAdminConfigPage() {
 
   return (
     <DashboardShell orgId={null} sidebarType="super-admin">
-      <div style={{ padding: 'var(--space-2xl)', maxWidth: 640 }}>
-        <h1 className="type-display-md" style={{ marginBottom: 'var(--space-2xl)' }}>Platform Config</h1>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-xl)' }}>
+      <div className="adm adm--narrow">
+        <header className="ws-head">
+          <div><h1>Platform Config</h1></div>
+        </header>
+        <div className="adm-cfg">
           {CONFIG_FIELDS.map(({ key, label, hint }) => {
             const value = drafts[key] ?? stored[key] ?? '';
             const dirty = drafts[key] !== undefined && drafts[key] !== stored[key];
             return (
               <div key={key} className="input-wrapper">
                 <label className="input-label" htmlFor={`cfg-${key}`}>{label}</label>
-                <div style={{ display: 'flex', gap: 'var(--space-md)' }}>
+                <div className="adm-cfg__row">
                   <input
                     id={`cfg-${key}`}
                     type="number"
-                    className="input-field"
+                    className="ws-field adm-cfg__input tnum"
                     value={value}
                     placeholder={configQuery.isPending ? 'Loading…' : 'Not set'}
                     onChange={e => setDrafts(d => ({ ...d, [key]: e.target.value }))}
                   />
                   <Button
                     variant="primary"
+                    size="sm"
                     isDisabled={!dirty}
                     isLoading={saveMutation.isPending && saveMutation.variables?.key === key}
                     onClick={() => saveMutation.mutate({ key, value: Number(drafts[key]) })}
@@ -783,11 +822,9 @@ export function SuperAdminConfigPage() {
           })}
           <StorageSweepPanel />
 
-          <div style={{ paddingTop: 'var(--space-xl)', borderTop: 'var(--border-hairline)' }}>
-            <p className="type-body-xs" style={{ color: 'rgba(22, 16, 31,0.6)' }}>
-              Prime Pass pricing, level thresholds and ban durations are still marked open in the system design, so they are not editable here yet.
-            </p>
-          </div>
+          <p className="adm-footnote">
+            Prime Pass pricing, level thresholds and ban durations are still marked open in the system design, so they are not editable here yet.
+          </p>
         </div>
       </div>
     </DashboardShell>
@@ -826,34 +863,32 @@ function StorageSweepPanel() {
   const kb = previewQuery.data?.bytes_kb ?? 0;
 
   return (
-    <section style={{ marginTop: 'var(--space-2xl)', paddingTop: 'var(--space-xl)', borderTop: 'var(--border-hairline)' }}
-             aria-label="Storage maintenance">
-      <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-sm)' }}>Storage maintenance</h2>
-      <p className="type-body-sm" style={{ color: 'rgba(22, 16, 31,0.66)', marginBottom: 'var(--space-lg)', maxWidth: '56ch' }}>
+    <section className="adm-sweep" aria-label="Storage maintenance">
+      <h2 className="label-tracked adm-h2">Storage maintenance</h2>
+      <p className="adm-help">
         Removed photos keep their file so a mistake can be undone. Once the undo window has passed the
         file is only costing storage, and this deletes it for good.
       </p>
-      <div style={{ display: 'flex', gap: 'var(--space-lg)', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <span className="type-label-mono">Keep removed files for</span>
-          <select className="input-field ca__picker" value={days}
+      <div className="adm-sweep__row">
+        <label className="adm-sweep__label">
+          <span className="label-tracked adm-label">Keep removed files for</span>
+          <select className="ws-field" value={days}
             onChange={(e) => { setDays(Number(e.target.value)); setResult(null); }}>
             {[7, 30, 90, 365].map(d => <option key={d} value={d}>{d} days</option>)}
           </select>
         </label>
-        <p className="type-body-sm" style={{ flex: '1 1 200px', paddingBottom: 10 }} role="status">
+        <p className="adm-sweep__status tnum" role="status">
           {previewQuery.isLoading ? 'Checking...'
             : count === 0 ? 'Nothing to reclaim.'
             : `${count} file${count === 1 ? '' : 's'} older than ${days} days${kb ? `, about ${Math.round(kb / 1024)}MB` : ''}.`}
         </p>
-        <Button variant="danger" isDisabled={count === 0 || previewQuery.isLoading}
+        <Button variant="danger" size="sm" isDisabled={count === 0 || previewQuery.isLoading}
           isLoading={sweep.isPending} onClick={() => sweep.mutate()}>
           Delete permanently
         </Button>
       </div>
       {result && (
-        <p className="type-body-sm" style={{ marginTop: 'var(--space-lg)', padding: 'var(--space-md) var(--space-lg)',
-          borderLeft: '3px solid var(--color-success)', background: 'var(--color-success-bg)', color: 'rgba(22, 16, 31,0.8)' }}>
+        <p className="adm-sweep__result tnum">
           Reclaimed {result.swept}. {result.failed > 0
             ? `${result.failed} could not be deleted; their records were kept so the next run tries again.`
             : 'Nothing was left behind.'}
@@ -868,19 +903,21 @@ export function SuperAdminAuditLogPage() {
   const auditQuery = useQuery({ queryKey: queryKeys.superAdmin.auditLog({}), queryFn: platformApi.auditLog });
   return (
     <DashboardShell orgId={null} sidebarType="super-admin">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <h1 className="type-display-md" style={{ marginBottom: 'var(--space-2xl)' }}>Audit Log</h1>
-        <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-          <table className="admin-table">
+      <div className="adm">
+        <header className="ws-head">
+          <div><h1>Audit Log</h1></div>
+        </header>
+        <div className="ws-table-wrap">
+          <table className="ws-table">
             <thead><tr><th>Action</th><th>Actor</th><th>Target</th><th>Changed</th><th>Timestamp</th></tr></thead>
             <tbody>
               {(auditQuery.data ?? []).map(log => (
                 <tr key={log.id}>
-                  <td><code style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{log.action_type}</code></td>
+                  <td><code className="adm-code">{log.action_type}</code></td>
                   <td>{log.actor}</td>
-                  <td style={{ color: 'rgba(22, 16, 31,0.65)' }}>{log.target}</td>
-                  <td><code style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'rgba(22, 16, 31,0.65)' }}>{log.summary || '—'}</code></td>
-                  <td style={{ color: 'rgba(22, 16, 31,0.65)', fontSize: 12 }}>{new Date(log.timestamp).toLocaleString()}</td>
+                  <td className="adm-muted">{log.target}</td>
+                  <td><code className="adm-code adm-muted">{log.summary || '—'}</code></td>
+                  <td className="adm-muted">{fmtWhen(log.timestamp)}</td>
                 </tr>
               ))}
             </tbody>
@@ -899,24 +936,26 @@ export function SuperAdminTrendingPage() {
 
   return (
     <DashboardShell orgId={null} sidebarType="super-admin">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <h1 className="type-display-md" style={{ marginBottom: 'var(--space-2xl)' }}>Trending Curation</h1>
-        <p className="type-body-md" style={{ color: 'rgba(22, 16, 31,0.65)', marginBottom: 'var(--space-2xl)' }}>
-          Add events to the featured/trending section on the home page. These are pinned above the algorithm-driven list.
-        </p>
-        <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-          <table className="admin-table">
-            <thead><tr><th>Event</th><th>Organizer</th><th>Hypes</th><th>Status</th><th>Actions</th></tr></thead>
+      <div className="adm">
+        <header className="ws-head">
+          <div>
+            <h1>Trending Curation</h1>
+            <p>Add events to the featured/trending section on the home page. These are pinned above the algorithm-driven list.</p>
+          </div>
+        </header>
+        <div className="ws-table-wrap">
+          <table className="ws-table">
+            <thead><tr><th>Event</th><th>Organizer</th><th className="num">Hypes</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {(eventsQuery.data ?? []).map(e => (
                 <tr key={e.id}>
                   <td><strong>{e.title}</strong></td>
                   <td>{e.organizer?.name ?? '—'}</td>
-                  <td>{(e.hype_count ?? 0).toLocaleString()}</td>
+                  <td className="num">{(e.hype_count ?? 0).toLocaleString('en-IN')}</td>
                   <td><EventStateChip state={e.state} /></td>
                   <td>
                     {featured.includes(e.id)
-                      ? <Button variant="danger" size="sm" onClick={() => { setFeatured(f => f.filter(id => id !== e.id)); toast.info('Removed from trending'); }}>Remove</Button>
+                      ? <Button variant="secondary" size="sm" onClick={() => { setFeatured(f => f.filter(id => id !== e.id)); toast.info('Removed from trending'); }}>Remove</Button>
                       : <Button variant="primary" size="sm" onClick={() => { setFeatured(f => [...f, e.id]); toast.success('Added to trending!'); }}>Pin</Button>
                     }
                   </td>
@@ -943,22 +982,22 @@ export function SuperAdminLoginPage() {
   };
 
   return (
-    <div className="login-page">
-      <div className="login-card">
-        <p className="login-card__logo" style={{ fontSize: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-          <ZapIcon size={32} filled /> Super Admin
+    <div className="adm-login on-ink">
+      <div className="adm-login__card">
+        <p className="adm-login__logo">
+          <ZapIcon size={24} filled /> Super Admin
         </p>
-        <h1 className="login-card__title" style={{ fontSize: 24 }}>Restricted Access</h1>
-        <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)', width: '100%' }}>
-          <input type="password" className="input-field" placeholder="Access code (ADMIN)" value={code} onChange={e => { setCode(e.target.value); setError(''); }} style={{ textAlign: 'center', letterSpacing: '0.2em' }} />
-          {error && <p style={{ color: 'var(--color-error)', fontFamily: 'var(--font-body)', fontSize: 'var(--text-body-sm)' }}>{error}</p>}
+        <h1 className="adm-login__title">Restricted Access</h1>
+        <form onSubmit={handleLogin} className="adm-login__form">
+          <input type="password" className="input-field adm-login__code" placeholder="Access code (ADMIN)" value={code} onChange={e => { setCode(e.target.value); setError(''); }} />
+          {error && <p className="adm-login__error">{error}</p>}
           <Button type="submit" variant="primary" fullWidth>Enter Dashboard</Button>
         </form>
 
-        <div style={{ borderTop: '1px solid rgba(251, 247, 240,0.15)', paddingTop: 'var(--space-lg)' }}>
-          <p className="type-body-xs" style={{ color: 'var(--color-accent)', marginBottom: 8, fontWeight: 600 }}>Access Code: ADMIN</p>
+        <div className="adm-login__foot">
+          <p className="adm-login__hint">Access Code: ADMIN</p>
           <Button variant="ghost-canvas" size="sm" fullWidth onClick={() => handleLogin()}>
-            ⚡ 1-Click Auto Login to Super Admin
+            1-Click Auto Login to Super Admin
           </Button>
         </div>
       </div>

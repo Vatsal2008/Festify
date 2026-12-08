@@ -1,0 +1,484 @@
+/* pages/styles/discovery.css — Home, search and event detail.
+   All three are night pages: ink ground, paper only for slips. */
+
+/* An ink page that fills the screen under the header, so no paper
+   shows below short content. */
+.discovery-page {
+  background: var(--color-ink);
+  color: var(--text-on-ink);
+  min-height: calc(100svh - 64px);
+}
+@media (min-width: 769px) {
+  .discovery-page { min-height: calc(100svh - 72px); }
+}
+.discovery-page a:not(.btn) { color: var(--color-link-on-ink); }
+
+/* ── Home: hero ── */
+.teal-band.home-hero-band {
+  position: relative;
+  overflow: hidden;
+  padding: var(--space-2xl) 0 var(--space-3xl);
+}
+@media (min-width: 769px) {
+  .teal-band.home-hero-band { padding: var(--space-5xl) 0 var(--space-5xl); }
+}
+.home-hero-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
+/* Stage light from above, then the photo darkened to ink at the foot so
+   the words read over any frame. */
+.home-hero-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    radial-gradient(90% 50% at 50% 20%, rgba(108, 77, 255, .3), rgba(108, 77, 255, 0) 70%),
+    linear-gradient(180deg, rgba(22, 16, 31, .62) 0%, rgba(22, 16, 31, .8) 55%, var(--color-ink) 100%);
+}
+.home-hero { position: relative; z-index: 2; max-width: 820px; }
+.home-hero__eyebrow { margin-bottom: var(--space-base); color: var(--text-on-ink-2); }
+.home-hero__title {
+  font-family: var(--font-display);
+  font-size: clamp(48px, 14vw, 60px);
+  font-weight: 800;
+  line-height: .86;
+  letter-spacing: -.045em;
+  color: var(--text-on-ink);
+  text-wrap: balance;
+}
+.home-hero__title em { color: var(--color-hype); font-style: normal; }
+.home-hero__sub {
+  max-width: 560px;
+  margin-top: 14px;
+  font-family: var(--font-body);
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--text-on-ink-2);
+}
+.home-hero__search { display: flex; gap: var(--space-md); max-width: 560px; margin-top: var(--space-xl); }
+.home-hero__search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  padding: 0 var(--space-lg);
+  border: 1.5px solid var(--ink-dash);
+  border-radius: var(--radius-md);
+  background: var(--color-ink-deep);
+  color: var(--text-on-ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 500;
+}
+.home-hero__search input::placeholder { color: var(--text-on-ink-3); opacity: 1; }
+.home-hero__search input:focus { border-color: var(--color-primary); }
+.home-hero__search .btn { flex: none; }
+
+/* Category chips: one scrolling row on phones, wrapped from tablet. */
+.home-hero__cats {
+  display: flex;
+  gap: var(--space-md);
+  margin: var(--space-xl) calc(-1 * var(--space-lg)) 0;
+  padding: 0 var(--space-lg) var(--space-xs);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.home-hero__cats::-webkit-scrollbar { display: none; }
+.home-hero__cats .tag { flex: none; }
+@media (min-width: 769px) {
+  .home-hero__title { font-size: clamp(56px, 7vw, 104px); line-height: .84; letter-spacing: -.05em; }
+  .home-hero__sub { font-size: 19px; }
+  .home-hero__cats { flex-wrap: wrap; margin: var(--space-2xl) 0 0; padding: 0; overflow: visible; }
+}
+
+/* ── Home: sections ── */
+.teal-band.home-section { padding: var(--space-xl) 0 var(--space-2xl); }
+@media (min-width: 769px) {
+  .teal-band.home-section { padding: var(--space-2xl) 0 var(--space-3xl); }
+}
+.home-section-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-base);
+  margin-bottom: 14px;
+}
+.home-section-header h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 800;
+  line-height: .92;
+  letter-spacing: -.03em;
+  color: var(--ground-text, var(--text-on-ink));
+}
+@media (min-width: 769px) {
+  .home-section-header { margin-bottom: var(--space-xl); }
+  .home-section-header h2 { font-size: 44px; letter-spacing: -.04em; }
+}
+.home-section-header__canvas h2 { color: var(--color-canvas); }
+/* The one loud colour a section carries, on its icon. */
+.home-section__icon--hype { color: var(--color-hype); }
+.home-section__icon--violet { color: var(--color-link-on-ink); }
+.discovery-page .home-section-header__link {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-link-on-ink);
+  text-decoration: none;
+}
+.discovery-page .home-section-header__link:hover { opacity: 1; text-decoration: underline; }
+
+/* Live now: lime is this section's one colour, as a glow behind the
+   poster and on its chip. The poster keeps to a single column. */
+.teal-band.home-section--live {
+  background-image: radial-gradient(60% 80% at 85% 0%, rgba(212, 255, 61, .12), rgba(212, 255, 61, 0) 65%);
+}
+.events-grid.home-live { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
+.events-grid.home-live > .event-card--featured { grid-column: auto; grid-row: auto; }
+
+/* ── The poster wall ──
+   Two posters a row on phones, as many 230px posters as fit above that.
+   A featured poster spans the row on phones and a 2×2 block above. */
+.events-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.events-grid > .event-card--featured { grid-column: 1 / -1; }
+@media (min-width: 641px) {
+  .events-grid {
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    grid-auto-flow: dense;
+    gap: var(--space-lg);
+  }
+  .events-grid > .event-card--featured { grid-column: span 2; grid-row: span 2; }
+}
+/* Phone posters are about 173px wide: smaller words, and the words start
+   below the state chip so the chip never sits on the wristband. */
+@media (max-width: 640px) {
+  .events-grid > .event-card:not(.event-card--featured):not(.event-card--list) .event-card__title { font-size: 22px; letter-spacing: -.03em; }
+  .events-grid > .event-card:not(.event-card--featured) .event-card__chips { top: 12px; right: 12px; }
+  .events-grid > .event-card--plain:not(.event-card--featured) .event-card__body { padding: 48px 14px 14px; }
+  .events-grid > .event-card--photo:not(.event-card--featured) .event-card__body { padding: 64px 14px 14px; }
+  .events-grid > .event-card--photo:not(.event-card--featured) .event-card__day { font-size: 56px; }
+}
+
+/* ── Event detail: the cover ── */
+.event-page { padding-bottom: var(--space-xl); }
+.event-hero__cover {
+  position: relative;
+  height: 240px;
+  overflow: hidden;
+  background-color: var(--ink-raised);
+  background-size: cover;
+  background-position: center;
+}
+/* Photo: fades to ink at the foot, the date in white over it. */
+.event-hero__cover--photo::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 70%;
+  background: linear-gradient(to bottom, rgba(22, 16, 31, 0), rgba(22, 16, 31, .75) 55%, var(--color-ink) 100%);
+}
+/* No photo: the wristband colour is the poster. */
+.event-hero__cover--plain {
+  background: var(--band, var(--band-music));
+  color: var(--band-ink, var(--band-music-ink));
+}
+.event-hero__date-row {
+  position: absolute;
+  left: var(--space-lg);
+  right: var(--space-lg);
+  bottom: var(--space-md);
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.event-hero__cover--photo .event-hero__date-row { color: var(--text-on-ink); }
+.event-hero__day {
+  font-family: var(--font-display);
+  font-size: 112px;
+  font-weight: 800;
+  line-height: .74;
+  letter-spacing: -.065em;
+}
+.event-hero__dow {
+  padding-bottom: 4px;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: .95;
+}
+.event-hero__date-row .band { margin-left: auto; margin-bottom: 6px; }
+.event-hero__cover--plain .band {
+  background: transparent;
+  color: inherit;
+  border: 1.5px solid currentColor;
+}
+
+.teal-band.event-hero { padding: 0 0 var(--space-lg); }
+.event-hero__head { padding-top: 18px; }
+.event-hero__title {
+  font-family: var(--font-display);
+  font-size: 54px;
+  font-weight: 800;
+  line-height: .86;
+  letter-spacing: -.045em;
+  color: var(--text-on-ink);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.event-hero__title--long { font-size: 26px; line-height: 1; letter-spacing: -.03em; }
+.event-hero__when { margin-top: 14px; font-size: 17px; font-weight: 600; line-height: 1.4; }
+.event-hero__where { margin-top: 2px; font-size: 15px; line-height: 1.45; color: var(--text-on-ink-2); }
+.event-hero__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-on-ink-2);
+}
+.event-hero__trusted { gap: 4px; }
+.event-hero__price-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: var(--space-lg);
+}
+.event-hero__price {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--color-flare);
+}
+.event-hero__cta { margin-top: 14px; }
+
+@media (min-width: 769px) {
+  .event-hero__cover {
+    max-width: calc(var(--max-width) - 2 * var(--content-padding));
+    margin: var(--space-xl) auto 0;
+    height: auto;
+    aspect-ratio: 16 / 7;
+    min-height: 320px;
+    max-height: 480px;
+    border-radius: var(--radius-2xl);
+  }
+  .event-hero__date-row { left: var(--space-2xl); right: var(--space-2xl); bottom: 28px; }
+  .event-hero__day { font-size: clamp(88px, 11vw, 168px); }
+  .event-hero__dow { font-size: 30px; }
+  .event-hero__head { padding-top: var(--space-2xl); }
+  .event-hero__title { font-size: clamp(48px, 6vw, 88px); letter-spacing: -.05em; }
+  .event-hero__title--long { font-size: 40px; line-height: .96; letter-spacing: -.035em; }
+  .event-hero__when { font-size: 20px; }
+  .event-hero__where { font-size: 16px; }
+  .event-hero__head .event-hero__cta { max-width: 360px; }
+}
+@media (min-width: 1024px) {
+  /* The ticket box carries the buy button from here. */
+  .event-hero__head .event-hero__cta { display: none; }
+}
+
+/* ── Event detail: body ── */
+.teal-band.event-body { padding: var(--space-2xl) 0 var(--space-3xl); }
+.event-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'about' 'tickets' 'media' 'reviews';
+}
+.event-detail-layout > * { margin-bottom: var(--space-2xl); min-width: 0; }
+.event-detail-layout > :empty { display: none; }
+.event-detail__about { grid-area: about; }
+.event-detail__tickets { grid-area: tickets; scroll-margin-top: 80px; }
+.event-detail__media { grid-area: media; }
+.event-detail__reviews { grid-area: reviews; }
+@media (min-width: 1024px) {
+  .event-detail-layout {
+    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas: 'media tickets' 'about tickets' 'reviews tickets';
+    column-gap: var(--space-3xl);
+  }
+  .event-detail__tickets { align-self: start; }
+}
+
+.event-section-title {
+  margin-bottom: 12px;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -.03em;
+  color: var(--text-on-ink);
+}
+@media (min-width: 769px) {
+  .event-section-title { font-size: 32px; }
+}
+.event-detail__desc {
+  max-width: 68ch;
+  font-size: 16px;
+  line-height: 1.6;
+  white-space: pre-line;
+  color: var(--text-on-ink);
+}
+@media (min-width: 769px) {
+  .event-detail__desc { font-size: 18px; }
+}
+.event-detail__quiet { font-size: 15px; line-height: 1.55; color: var(--text-on-ink-2); }
+
+/* Reviews */
+.event-reviews__summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-base); margin-bottom: 14px; }
+.event-reviews__summary .event-section-title { margin: 0 auto 0 0; }
+.event-reviews__score { display: inline-flex; align-items: center; gap: var(--space-md); }
+.event-reviews__avg {
+  font-family: var(--font-display);
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -.04em;
+}
+.event-reviews__count { font-size: 15px; color: var(--text-on-ink-2); }
+.event-reviews__list { display: flex; flex-direction: column; gap: 12px; margin-bottom: var(--space-xl); }
+
+/* The ticket box: ink deep, tiers, the paper total slip, the buy button */
+.ticket-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 22px;
+  background: var(--color-ink-deep);
+  border: 1px solid var(--ink-line);
+}
+.ticket-box .event-section-title { margin: 0; }
+.tiers-panel { display: flex; flex-direction: column; gap: var(--space-md); }
+.ticket-slip {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+.ticket-slip__row { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 15px; }
+.ticket-slip__total {
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 2px dashed var(--paper-tear);
+  align-items: baseline;
+}
+.ticket-slip__total strong:last-child { font-family: var(--font-mono); font-size: 22px; }
+.qty-stepper { display: inline-flex; align-items: center; gap: 4px; }
+.qty-stepper__btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1.5px solid var(--text-on-paper-3);
+  background: transparent;
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.qty-stepper__btn:hover { background: var(--paper-sunk); }
+.qty-stepper__btn--more { border: 0; background: var(--color-primary); color: var(--text-on-ink); }
+.qty-stepper__btn--more:hover { background: var(--color-link-blue); }
+.qty-stepper__value { width: 40px; text-align: center; font-family: var(--font-mono); font-size: 20px; font-weight: 700; }
+.event-detail__organizer { margin-top: var(--space-2xl); }
+
+/* Sticky buy bar: phones and tablets, over the tab bar. */
+.event-buybar {
+  position: sticky;
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  z-index: var(--z-raised);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px var(--space-lg);
+  background: var(--color-ink-deep);
+  border-top: 1px solid var(--ink-raised);
+}
+.event-buybar__info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.event-buybar__price { font-family: var(--font-mono); font-size: 20px; font-weight: 700; color: var(--color-flare); }
+.event-buybar__sub { font-size: 13px; color: var(--text-on-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event-buybar .btn { flex: none; }
+@media (min-width: 769px) {
+  .event-buybar { bottom: 0; padding: 12px var(--space-2xl); }
+}
+@media (min-width: 1024px) {
+  .event-buybar { display: none; }
+}
+
+/* Purchase and success sheets (ink) */
+.purchase-summary { display: flex; flex-direction: column; gap: 14px; }
+/* The order as a paper receipt */
+.receipt { padding: 20px 18px 16px; }
+.receipt__head {
+  margin-bottom: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--text-on-paper-2);
+}
+.receipt__title {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  line-height: .92;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+.receipt__where { margin-top: 8px; font-size: 14px; line-height: 1.5; color: var(--text-on-paper-2); }
+.receipt__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 2px dashed var(--paper-tear);
+}
+.receipt__lines dt { color: var(--text-on-paper-2); }
+.receipt__lines dd { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.purchase-summary .ticket-slip__total { margin-top: 12px; padding-top: 12px; }
+.purchase-summary .ticket-slip__total strong:last-child { font-size: 32px; line-height: 1; }
+.purchase-summary__note { font-size: 14px; line-height: 1.5; color: var(--ground-text-2); }
+.purchase-summary__paying { display: flex; align-items: center; gap: var(--space-md); font-size: 15px; }
+
+.booking-success { display: flex; flex-direction: column; gap: var(--space-xl); }
+.booking-success__text { font-size: 17px; line-height: 1.5; }
+/* The ticket that just landed: a paper stub with a perforated edge */
+.booking-stub {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 18px 24px 18px 18px;
+  --stub-ground: var(--color-ink);
+}
+.booking-stub__title {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  line-height: .92;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+.booking-stub__when { font-size: 13px; color: var(--text-on-paper-2); }
+.booking-stub__code { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.booking-stub__code .stub-label { color: var(--text-on-paper-3); }
+.booking-stub__code .mono { font-size: 18px; font-weight: 700; }
+
+/* ── Search ── */
+.search-filters { display: flex; gap: var(--space-md); flex-wrap: wrap; align-items: center; }
+.search-results-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-2xl); }
+.search-no-results { text-align: center; padding: var(--space-6xl) 0; }

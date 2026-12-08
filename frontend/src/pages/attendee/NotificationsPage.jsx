@@ -5,8 +5,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { motion, AnimatePresence } from 'framer-motion';
-import { PageShell, TealBand, CanvasBand } from '@/components/layout';
+import { PageShell, TealBand } from '@/components/layout';
 import Button from '@/components/primitives/Button';
 import Badge from '@/components/primitives/Badge';
 import QueryBoundary from '@/components/primitives/QueryBoundary';
@@ -55,7 +54,7 @@ function when(ts) {
     if (mins < 60) return `${mins}m ago`;
     if (mins < 1440) return `${Math.floor(mins / 60)}h ago`;
     if (mins < 10080) return `${Math.floor(mins / 1440)}d ago`;
-    return format(d, 'd MMM yyyy');
+    return format(d, d.getFullYear() === new Date().getFullYear() ? 'EEE d MMM' : 'EEE d MMM yyyy');
   } catch { return ''; }
 }
 
@@ -111,66 +110,63 @@ export default function NotificationsPage() {
 
   return (
     <PageShell>
-      <TealBand variant="compact">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-lg)', flexWrap: 'wrap' }}>
+      <TealBand variant="compact" className="att-band att-band--head">
+        <div className="att-head">
           <div>
-            <h1 className="type-display-md" style={{ color: 'var(--color-canvas)' }}>Notifications</h1>
+            <h1 className="att-title">Notifications</h1>
             {unread > 0 && (
-              <p className="type-body-sm" style={{ color: 'rgba(251,247,240,0.7)', marginTop: 4 }}>
+              <p className="att-head__sub tnum">
                 {unread} unread
               </p>
             )}
           </div>
-          <div style={{ display: 'flex', gap: 'var(--space-md)' }}>
+          <div className="att-head__actions">
             {unread > 0 && (
-              <Button variant="ghost-canvas" size="sm" isLoading={markAll.isPending} onClick={() => markAll.mutate()}>
-                <CheckIcon size={14} /> Mark all read
+              <Button variant="ghost-canvas" isLoading={markAll.isPending} onClick={() => markAll.mutate()}>
+                <CheckIcon size={16} aria-hidden="true" /> Mark all read
               </Button>
             )}
-            <Button variant="ghost-canvas" size="sm" onClick={() => setShowSettings(s => !s)}>
-              <SettingsIcon size={14} /> Settings
+            <Button
+              variant="ghost-canvas"
+              onClick={() => setShowSettings(s => !s)}
+              aria-expanded={showSettings}
+              aria-controls="notif-settings"
+            >
+              <SettingsIcon size={16} aria-hidden="true" /> Settings
             </Button>
           </div>
         </div>
       </TealBand>
 
-      <CanvasBand>
-        <AnimatePresence initial={false}>
-          {showSettings && (
-            <motion.div
-              className="notif-settings"
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-lg)' }}>What you receive</h2>
-              {(prefsQuery.data?.preferences ?? []).map(p => (
-                <div key={p.type} className="notif-pref">
-                  <div>
-                    <p className="notif-pref__name">{LABELS[p.type] ?? p.type}</p>
-                    <p className="notif-pref__type">{p.type.replace(/_/g, ' ')}</p>
-                  </div>
-                  {p.mandatory ? (
-                    <Badge variant="default">Always sent</Badge>
-                  ) : (
-                    <label className="notif-pref__toggle">
-                      <input
-                        type="checkbox"
-                        checked={p.in_app_enabled}
-                        onChange={(e) => setPref.mutate({ type: p.type, in_app_enabled: e.target.checked })}
-                      />
-                      <span>In-app</span>
-                    </label>
-                  )}
+      <TealBand className="att-band att-band--body">
+        {showSettings && (
+          <div id="notif-settings" className="notif-settings on-paper">
+            <h2 className="label-tracked notif-settings__title">What you receive</h2>
+            {(prefsQuery.data?.preferences ?? []).map(p => (
+              <div key={p.type} className="notif-pref">
+                <div>
+                  <p className="notif-pref__name">{LABELS[p.type] ?? p.type}</p>
+                  <p className="notif-pref__type">{p.type.replace(/_/g, ' ')}</p>
                 </div>
-              ))}
-              <p className="type-body-sm" style={{ color: 'rgba(22,16,31,0.6)', marginTop: 'var(--space-md)' }}>
-                Ticket confirmations and cancellations are always sent — they are how you get into an event.
-              </p>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                {p.mandatory ? (
+                  <Badge variant="default">Always sent</Badge>
+                ) : (
+                  <label className="notif-pref__toggle">
+                    <input
+                      type="checkbox"
+                      checked={p.in_app_enabled}
+                      onChange={(e) => setPref.mutate({ type: p.type, in_app_enabled: e.target.checked })}
+                    />
+                    <span>In-app</span>
+                  </label>
+                )}
+              </div>
+            ))}
+            <p className="notif-settings__note">
+              Ticket confirmations and cancellations are always sent — they are how you get into an event.
+            </p>
+          </div>
+        )}
 
         <QueryBoundary
           query={feedQuery}
@@ -181,16 +177,14 @@ export default function NotificationsPage() {
         >
           {() => (
             <div className="notif-list">
-              {items.map((n, i) => (
-                <motion.button
+              {items.map((n) => (
+                <button
                   key={n.id}
-                  className={`notif ${n.read_at ? '' : 'notif--unread'}`}
+                  type="button"
+                  className={`notif ${n.read_at ? '' : 'notif--unread on-paper'}`}
                   onClick={() => open(n)}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: Math.min(i * 0.04, 0.4), duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
                 >
-                  <span className="notif__icon">{ICONS[n.type] ?? <BellIcon size={18} />}</span>
+                  <span className="notif__icon" aria-hidden="true">{ICONS[n.type] ?? <BellIcon size={18} />}</span>
                   <span className="notif__body">
                     <span className="notif__top">
                       <strong className="notif__title">{n.title}</strong>
@@ -204,13 +198,13 @@ export default function NotificationsPage() {
                       )}
                     </span>
                   </span>
-                  {!n.read_at && <span className="notif__dot" aria-label="Unread" />}
-                </motion.button>
+                  {!n.read_at && <span className="notif__dot" role="img" aria-label="Unread" />}
+                </button>
               ))}
             </div>
           )}
         </QueryBoundary>
-      </CanvasBand>
+      </TealBand>
     </PageShell>
   );
 }

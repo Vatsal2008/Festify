@@ -1,0 +1,395 @@
+/* pages/styles/attendee.css — Profile, Prime Pass, wishlist, notifications, following, reviews, groups
+   Signed-in pages sit on night: ink bands, paper cards and stubs on them.
+   Pink is the loud colour here (Prime, unread, "you lead this"). */
+
+/* ── Page frame ── */
+/* The whole shell goes ink on these pages, so a short page never shows
+   a strip of paper under the last band. */
+.page-shell:has(.att-band) { background-color: var(--color-ink); }
+
+.teal-band.att-band--head { padding: var(--space-2xl) 0 var(--space-md); }
+.teal-band.att-band--body { padding: var(--space-lg) 0 var(--space-4xl); }
+
+.att-title {
+  font-family: var(--font-display);
+  font-size: clamp(44px, 12vw, 88px);
+  font-weight: 800;
+  line-height: .86;
+  letter-spacing: -.045em;
+  color: var(--text-on-ink);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.att-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--space-lg);
+  flex-wrap: wrap;
+}
+.att-head__sub { margin-top: var(--space-md); font-size: 15px; color: var(--text-on-ink-2); }
+.att-head__actions { display: flex; gap: var(--space-md); flex-wrap: wrap; }
+
+.att-section-label { color: var(--ground-text-2, var(--text-on-ink-2)); margin-bottom: 14px; }
+.att-empty-cta { text-align: center; margin-top: var(--space-xl); }
+.att-loading { display: grid; place-items: center; min-height: 320px; }
+
+/* ── Profile ── */
+.teal-band.profile-band { padding: var(--space-2xl) 0 var(--space-2xl); }
+.profile-hero { display: flex; align-items: center; gap: var(--space-xl); flex-wrap: wrap; }
+.profile-hero__info { flex: 1 1 240px; min-width: 0; }
+.profile-hero__name {
+  font-family: var(--font-display);
+  font-size: clamp(40px, 10vw, 72px);
+  font-weight: 800;
+  line-height: .9;
+  letter-spacing: -.04em;
+  color: var(--text-on-ink);
+  overflow-wrap: anywhere;
+}
+.profile-hero__email { margin-top: var(--space-md); font-size: 15px; color: var(--text-on-ink-2); overflow-wrap: anywhere; }
+.profile-hero__college {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: var(--space-xs);
+  font-size: 15px;
+  color: var(--text-on-ink-2);
+}
+.profile-hero__badges { display: flex; align-items: center; gap: var(--space-md); flex-wrap: wrap; margin-top: var(--space-lg); color: var(--text-on-ink); }
+
+.profile-level { margin-top: var(--space-xl); max-width: 520px; }
+.profile-level__row { display: flex; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; margin-bottom: var(--space-md); }
+.profile-level__label { color: var(--text-on-ink); }
+.profile-level__next { color: var(--text-on-ink-2); }
+.profile-level__note { margin-top: var(--space-md); font-size: 14px; line-height: 1.5; color: var(--text-on-ink-2); }
+
+/* Stats on a paper stub: three cells split by tear lines. */
+.profile-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: var(--space-2xl);
+  max-width: 720px;
+}
+.profile-stat { padding: 20px 18px; min-width: 0; }
+.profile-stat + .profile-stat { border-left: 2px dashed var(--paper-tear); margin: 12px 0; padding-top: 8px; padding-bottom: 8px; }
+.profile-stat__value {
+  font-family: var(--font-display);
+  font-size: clamp(32px, 4.5vw, 44px);
+  font-weight: 800;
+  line-height: .85;
+  letter-spacing: -.04em;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.profile-stat__value [role="img"] { display: inline-flex; color: var(--color-ink); }
+.profile-stat__label {
+  margin-top: var(--space-md);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--text-on-paper-3);
+}
+@media (max-width: 640px) {
+  .profile-stats { grid-template-columns: 1fr; }
+  .profile-stat {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-lg);
+    padding: 16px 18px;
+  }
+  .profile-stat + .profile-stat { border-left: 0; border-top: 2px dashed var(--paper-tear); margin: 0 14px; padding: 16px 4px; }
+  .profile-stat__value { font-size: 32px; order: 2; text-align: right; }
+  .profile-stat__label { margin-top: 0; }
+}
+
+/* Account links: plain rows on ink deep. */
+.profile-quick-links { display: grid; grid-template-columns: 1fr; gap: var(--space-md); }
+@media (min-width: 640px)  { .profile-quick-links { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .profile-quick-links { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.profile-link {
+  display: flex; align-items: center; gap: 14px;
+  min-height: 60px;
+  padding: 0 var(--space-lg);
+  border: 1px solid var(--ink-line);
+  border-radius: 14px;
+  background: var(--color-ink-deep);
+  color: var(--text-on-ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+}
+.profile-link:hover { background: var(--ink-raised); border-color: var(--ink-dash); }
+.profile-link__icon { display: inline-flex; color: var(--text-on-ink-2); }
+.profile-link__label { flex: 1; min-width: 0; }
+.profile-link__arrow { flex: none; color: var(--text-on-ink-3); }
+
+.profile-actions {
+  display: flex; gap: var(--space-md); flex-wrap: wrap; justify-content: flex-end;
+  margin-top: var(--space-2xl);
+  padding-top: var(--space-xl);
+  border-top: 1px solid var(--ink-line);
+}
+@media (max-width: 640px) { .profile-actions .btn { flex: 1 1 100%; } }
+
+/* ── Prime Pass (legacy plan grid, not used by the current page) ── */
+.prime-pass-plans { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-xl); }
+@media (max-width: 640px) { .prime-pass-plans { grid-template-columns: 1fr; } }
+.plan-card__price { font-family: var(--font-display); font-size: var(--text-display-md); font-weight: 700; margin: var(--space-md) 0; }
+.plan-card__period { font-family: var(--font-mono); font-size: var(--text-label-mono); letter-spacing: var(--ls-label-mono); text-transform: uppercase; color: var(--text-on-paper-2); }
+
+/* Wishlist uses the shared .events-grid poster wall (discovery.css). */
+
+/* ── Prime Pass ───────────────────────────────────────────────────── */
+.prime-icon { display: inline-flex; color: var(--color-hype); }
+.teal-band.prime-hero { padding: var(--space-3xl) 0 var(--space-2xl); }
+.prime-hero__inner { text-align: center; max-width: 620px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; }
+.prime-hero__mark { margin-bottom: var(--space-lg); }
+.prime-hero__title { margin-bottom: var(--space-lg); }
+/* Pink as words is fine on ink (5.6:1) and only at display size. */
+.prime-hero__accent { color: var(--color-hype); }
+.prime-hero__sub { margin-top: var(--space-lg); max-width: 46ch; font-size: 17px; line-height: 1.55; color: var(--text-on-ink-2); }
+.prime-hero__title + .prime-hero__sub { margin-top: 0; }
+
+/* Plans are paper stubs on ink, torn above the button. */
+.prime-plans {
+  display: grid; gap: var(--space-xl);
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 720px; margin: 0 auto;
+}
+@media (min-width: 640px) { .prime-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.prime-plan {
+  display: flex; flex-direction: column; gap: var(--space-md);
+  padding: 22px 20px 20px;
+}
+/* The one loud colour: a pink rule around the plan worth picking. */
+.prime-plan--featured { box-shadow: 0 0 0 3px var(--color-hype); }
+.prime-plan__top { display: flex; justify-content: space-between; align-items: center; gap: var(--space-md); min-height: 28px; }
+.prime-plan__label { color: var(--text-on-paper-2); }
+.prime-plan__price {
+  font-family: var(--font-display);
+  font-size: 56px;
+  font-weight: 800;
+  line-height: .9;
+  letter-spacing: -.04em;
+  color: var(--color-ink);
+}
+.prime-plan__unit { margin-left: 4px; font-family: var(--font-body); font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--text-on-paper-3); }
+.prime-plan__sub { font-size: 14px; color: var(--text-on-paper-2); }
+.prime-plan__tear { margin: var(--space-md) -6px; margin-top: auto; }
+.prime-plan__top + .prime-plan__price { margin-top: var(--space-xs); }
+
+.prime-benefits { list-style: none; display: flex; flex-direction: column; max-width: 620px; }
+.prime-benefits--centered { margin: 0 auto; }
+.prime-benefits__title { margin-top: var(--space-3xl); text-align: center; }
+.prime-benefit {
+  display: flex; align-items: center; gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--ink-line);
+  font-size: 16px; line-height: 1.5;
+  color: var(--text-on-ink);
+}
+.prime-benefit:last-child { border-bottom: 0; }
+.prime-benefit__check {
+  flex: none; display: grid; place-items: center;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: var(--color-hype); color: var(--color-ink);
+}
+
+/* ── Notification feed ────────────────────────────────────────────── */
+.notif-list { display: flex; flex-direction: column; gap: 10px; }
+/* Read ones sit quietly on ink; unread ones are paper slips with a pink
+   edge and a dot, so the eye finds them without reading every row. */
+.notif {
+  position: relative;
+  display: flex; gap: 14px; align-items: flex-start;
+  width: 100%; text-align: left; font: inherit;
+  padding: var(--space-lg);
+  background: transparent;
+  color: var(--ground-text);
+  border: 1px solid var(--ink-line);
+  border-radius: 14px;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+}
+.notif:hover { background: var(--ink-raised); border-color: var(--ink-dash); }
+.notif--unread {
+  background: var(--color-canvas);
+  border-color: var(--color-canvas);
+  box-shadow: inset 5px 0 0 var(--color-hype);
+  padding-left: calc(var(--space-lg) + 5px);
+}
+.notif--unread:hover { background: var(--color-canvas); border-color: var(--color-link-on-ink); }
+.notif__icon {
+  flex: none; display: grid; place-items: center;
+  width: 40px; height: 40px; border-radius: 12px;
+  background: var(--ground-sunk); color: var(--ground-text);
+}
+.notif__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.notif__top { display: flex; justify-content: space-between; gap: var(--space-md); align-items: baseline; }
+.notif--unread .notif__top { padding-right: 18px; }
+.notif__title { font-size: 16px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.notif__time { flex: none; font-size: 13px; color: var(--ground-text-3); font-variant-numeric: tabular-nums; }
+.notif__text { font-size: 15px; line-height: 1.55; color: var(--ground-text-2); overflow-wrap: anywhere; }
+.notif__tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.notif__channel { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--ground-text-3); }
+.notif__dot {
+  position: absolute; top: 18px; right: 16px;
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--color-hype);
+}
+
+/* Preferences: a paper sheet that opens above the feed. */
+.notif-settings {
+  margin-bottom: var(--space-xl);
+  padding: var(--space-xl);
+  border-radius: 16px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+.notif-settings__title { color: var(--text-on-paper-2); margin-bottom: var(--space-md); }
+.notif-settings__note { margin-top: var(--space-md); font-size: 14px; line-height: 1.5; color: var(--text-on-paper-2); }
+.notif-pref {
+  display: flex; justify-content: space-between; align-items: center; gap: var(--space-lg);
+  padding: var(--space-md) 0; border-bottom: 1px solid var(--paper-line);
+}
+.notif-pref:last-of-type { border-bottom: 0; }
+.notif-pref__name { font-weight: 700; font-size: 16px; }
+.notif-pref__type { font-size: 13px; color: var(--text-on-paper-3); text-transform: capitalize; }
+.notif-pref__toggle {
+  display: inline-flex; align-items: center; gap: 10px;
+  min-height: 44px; padding: 0 4px;
+  font-size: 15px; font-weight: 600;
+  cursor: pointer;
+}
+.notif-pref__toggle input { width: 20px; height: 20px; accent-color: var(--color-primary); cursor: pointer; }
+
+/* ── Following ────────────────────────────────────────────────────
+   Rows rather than cards: an organiser here is a link to somewhere
+   else, not a thing to browse, and the wishlist wall above already
+   carries the poster treatment for events. Paper rows on ink. */
+.follow-list { display: flex; flex-direction: column; gap: 10px; }
+.follow-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px var(--space-lg);
+  padding: 14px var(--space-lg);
+  border-radius: 14px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+.follow-row__main { flex: 1 1 180px; min-width: 0; }
+.follow-row__name {
+  font-family: var(--font-display); font-weight: 800; font-size: 20px;
+  line-height: 1; letter-spacing: -.02em; color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.follow-row__sub {
+  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--text-on-paper-2);
+  margin-top: 6px;
+}
+.follow-row__end { display: flex; align-items: center; gap: var(--space-md); margin-left: auto; }
+
+/* ── My reviews: paper cards, torn above the foot ── */
+.myrev-list { display: flex; flex-direction: column; gap: var(--space-lg); }
+.myrev {
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+.myrev__head { display: flex; justify-content: space-between; gap: 12px var(--space-lg); align-items: flex-start; flex-wrap: wrap; }
+.myrev__head > div:first-child { flex: 1 1 200px; min-width: 0; }
+.myrev__event {
+  font-family: var(--font-display); font-weight: 800; font-size: 24px;
+  line-height: .95; letter-spacing: -.03em; color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.myrev__meta {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--text-on-paper-2);
+  margin-top: var(--space-md);
+}
+.myrev__body {
+  margin-top: 14px;
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--color-ink);
+}
+.myrev__foot {
+  margin-top: var(--space-lg);
+  padding-top: 12px;
+  border-top: 2px dashed var(--paper-tear);
+  display: flex; justify-content: space-between; align-items: center; gap: var(--space-md); flex-wrap: wrap;
+}
+.myrev__date {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--text-on-paper-3);
+}
+
+/* ── Join a group ── */
+.jg { max-width: 640px; margin-bottom: var(--space-3xl); }
+.jg__title { font-family: var(--font-display); font-size: 32px; font-weight: 800; line-height: 1; letter-spacing: -.03em; color: var(--text-on-ink); }
+.jg__body { font-family: var(--font-body); font-size: 15px; line-height: 1.55; color: var(--text-on-ink-2); margin: var(--space-md) 0 var(--space-lg); }
+.jg__form { display: flex; gap: var(--space-md); flex-wrap: wrap; }
+.jg__form .btn { flex: 0 0 auto; min-width: 120px; }
+/* Space Mono, wide letter-spacing: a key is read character by character. */
+.input-field.jg__input {
+  flex: 1 1 220px;
+  min-height: 56px;
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: .24em;
+  text-transform: uppercase;
+}
+.jg__list { display: flex; flex-direction: column; gap: var(--space-lg); }
+.jg__list .att-section-label { margin-bottom: 0; }
+.jg__card {
+  border-radius: 16px;
+  padding: 20px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+.jg__card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-md); }
+.jg__card-head > div { min-width: 0; }
+.jg__card-title {
+  display: flex; align-items: center; gap: 8px;
+  font-family: var(--font-display); font-weight: 800; font-size: 22px;
+  line-height: 1; letter-spacing: -.025em; color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.jg__card-title svg { flex: none; }
+.jg__card-sub { font-family: var(--font-body); font-size: 14px; color: var(--text-on-paper-2); margin-top: 6px; }
+.jg__card-members { display: flex; gap: var(--space-md); flex-wrap: wrap; }
+.jg__chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px 4px 4px;
+  border-radius: var(--radius-pill);
+  background: var(--paper-sunk);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.jg__card-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 2px dashed var(--paper-tear);
+}
+.jg__card-count { font-size: 14px; font-weight: 700; color: var(--color-ink); }

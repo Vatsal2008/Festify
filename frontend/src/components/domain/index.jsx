@@ -2,13 +2,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { useToast } from '@/store/uiStore';
 import { apiError } from '@/lib/api/client';
 import { eventsApi, orgsApi } from '@/lib/api/endpoints';
 import { Avatar, StarRating } from '@/components/primitives/Primitives';
-import Badge from '@/components/primitives/Badge';
 import Card from '@/components/primitives/Card';
 import Button from '@/components/primitives/Button';
 import { buildRoute } from '@/constants/routes';
@@ -16,14 +14,18 @@ import { queryKeys } from '@/constants/queryKeys';
 import { CARD_SIZES, responsiveImage } from '@/lib/images';
 import { EVENT_STATE_LABELS, LEVEL_COLORS, LEVEL_LABELS } from '@/constants/eventStates';
 import {
-  CalendarIcon, MapPinIcon, UsersIcon, ZapIcon, HeartIcon,
-  GraduationCapIcon, TicketIcon, CheckIcon, XIcon, AlertTriangleIcon,
-  BellIcon, SparklesIcon, CodeIcon, TheaterIcon, MusicIcon, TrophyIcon, MicIcon
+  HeartIcon, GraduationCapIcon, TicketIcon, CheckIcon, XIcon, AlertTriangleIcon,
+  BellIcon, SparklesIcon, CodeIcon, TheaterIcon, MusicIcon, TrophyIcon, MicIcon,
+  ZapIcon, FlameIcon, LockIcon,
 } from '@/components/icons/Icons';
 import { format } from 'date-fns';
 import './domain.css';
 
 // ── Helpers ──────────────────────────────────────────────────────
+/** ₹ with Indian grouping: ₹1,00,000. */
+function inr(n) {
+  return `₹${Number(n).toLocaleString('en-IN')}`;
+}
 function formatPrice(tiers) {
   if (!tiers || !tiers.length) return 'Free';
   const prices = tiers.map(t => t.price).filter(p => p !== null);
@@ -31,17 +33,36 @@ function formatPrice(tiers) {
   const min = Math.min(...prices);
   const max = Math.max(...prices);
   if (min === 0 && max === 0) return 'Free';
-  if (min === max) return `₹${min}`;
-  if (min === 0) return `Free – ₹${max}`;
-  return `₹${min} – ₹${max}`;
+  if (min === max) return inr(min);
+  if (min === 0) return `Free – ${inr(max)}`;
+  return `${inr(min)} – ${inr(max)}`;
 }
+function toDate(dt) {
+  const d = new Date(dt);
+  return dt && !Number.isNaN(d.getTime()) ? d : null;
+}
+/** "Mon 7 Dec, 4:14 PM" */
 function formatDate(dt) {
-  try { return format(new Date(dt), 'dd MMM yyyy, h:mm a'); }
-  catch { return dt; }
+  const d = toDate(dt);
+  return d ? format(d, 'EEE d MMM, h:mm a') : dt;
 }
+/** "Sat 12 Dec", with the year only when it is not this one. */
 function formatDateShort(dt) {
-  try { return format(new Date(dt), 'dd MMM yyyy'); }
-  catch { return dt; }
+  const d = toDate(dt);
+  if (!d) return dt;
+  return format(d, d.getFullYear() === new Date().getFullYear() ? 'EEE d MMM' : 'EEE d MMM yyyy');
+}
+/** The poster date: a big day numeral and a two-line DOW/month stack. */
+function posterDate(start, end) {
+  const s = toDate(start);
+  if (!s) return null;
+  const e = toDate(end);
+  const multi = e && format(e, 'yyyy-MM-dd') !== format(s, 'yyyy-MM-dd');
+  return {
+    day: format(s, 'dd'),
+    top: `${format(s, 'EEE').toUpperCase()}${multi ? '–' : ''}`,
+    bottom: (multi ? format(e, 'EEE') : format(s, 'MMM')).toUpperCase(),
+  };
 }
 function timeAgo(dt) {
   const diff = Date.now() - new Date(dt).getTime();
@@ -50,6 +71,19 @@ function timeAgo(dt) {
   if (h < 24) return `${h}h ago`;
   return `${Math.floor(h / 24)}d ago`;
 }
+
+// One wristband per category; the class only sets --band / --band-ink.
+const BANDS = ['music', 'hackathon', 'sports', 'cultural', 'party', 'talk', 'comedy', 'theatre', 'workshop'];
+function bandClass(category) {
+  const key = String(category ?? '').toLowerCase();
+  return BANDS.includes(key) ? `band--${key}` : '';
+}
+
+// Six sparks around the flame for the hype burst.
+const SPARKS = [0, 60, 120, 180, 240, 300].map((deg) => {
+  const r = (deg * Math.PI) / 180;
+  return { deg, dx: `${Math.round(Math.sin(r) * 22)}px`, dy: `${Math.round(-Math.cos(r) * 22)}px` };
+});
 
 // One resolver for an event's cover image. The card fell back to this
 // stock photo inline while the hero used ev.cover_image directly, so an
@@ -74,12 +108,28 @@ export function CategoryIcon({ category, size = 16, className = '' }) {
 }
 
 // ── EventStateChip ───────────────────────────────────────────────
+// Lime only for an event that is happening right now; every other
+// state is a status chip that always carries its word.
+const STATE_TONE = {
+  live: 'ok', early_access: 'ok', on_sale: 'ok',
+  pending: 'wait', postponed: 'wait',
+  cancelled: 'stop',
+};
 export function EventStateChip({ state }) {
   const label = EVENT_STATE_LABELS[state] || state;
+  if (state === 'ongoing') {
+    return (
+      <span className="live-chip event-state-chip">
+        <span className="live-chip__dot fx-pulse" aria-hidden="true" />
+        {label}
+      </span>
+    );
+  }
+  const tone = STATE_TONE[state];
   return (
-    <Badge variant={`state-${state.replace('_', '-')}`} className="event-state-chip">
+    <span className={`status-chip event-state-chip ${tone ? `status-chip--${tone}` : ''}`}>
       {label}
-    </Badge>
+    </span>
   );
 }
 
@@ -112,7 +162,16 @@ export function EventCard({ event, variant = 'grid', showHypeButton = true, show
   const qc = useQueryClient();
 
   const cardVariant = variant === 'featured' ? 'teal' : 'default';
-  const cardClass = `event-card ${variant === 'list' ? 'event-card--list' : ''}`;
+  // A poster: the organiser's photo under a scrim when there is one, and
+  // the wristband colour, giant date and stacked title when there is not.
+  const hasCover = !!event.cover_image && variant !== 'list';
+  const when = posterDate(event.start_date, event.end_date);
+  const cardClass = [
+    'event-card',
+    bandClass(event.category),
+    variant === 'list' ? 'event-card--list' : hasCover ? 'event-card--photo' : 'event-card--plain',
+    variant === 'featured' ? 'event-card--featured' : '',
+  ].filter(Boolean).join(' ');
 
   // The event prop is replaced whenever a list refetches, so local state
   // has to follow it -- otherwise a card keeps showing the optimistic
@@ -165,7 +224,7 @@ export function EventCard({ event, variant = 'grid', showHypeButton = true, show
     setAnimating(true);
     setIsHyped(h => !h);
     setHyped(c => (isHyped ? c - 1 : c + 1));
-    setTimeout(() => setAnimating(false), 300);
+    setTimeout(() => setAnimating(false), 420); // lets the 420ms hype burst finish
     hypeMutation.mutate();
   };
 
@@ -178,64 +237,94 @@ export function EventCard({ event, variant = 'grid', showHypeButton = true, show
     wishlistMutation.mutate();
   };
 
+  const dateBlock = when && (
+    <p className="event-card__date">
+      <span className="event-card__day" aria-hidden="true">{when.day}</span>
+      <span className="event-card__dow" aria-hidden="true">{when.top}<br />{when.bottom}</span>
+      <span className="visually-hidden">{formatDateShort(event.start_date)}</span>
+    </p>
+  );
+
   return (
     <Card variant={cardVariant} padding="sm" onClick={() => navigate(buildRoute.eventDetail(event.id))} ariaLabel={`View ${event.title}`} className={cardClass} onMouseEnter={prefetch} onFocus={prefetch}>
-      {/* Image */}
-      <div className="event-card__image-wrap">
-        <img
-          {...responsiveImage(coverFor(event), CARD_SIZES)}
-          alt={event.title}
-          className="event-card__image"
-          loading="lazy"
-          decoding="async"
-          width={800}
-          height={450}
-          onError={(e) => {
-            // srcset would win over a new src, so drop it first.
-            e.currentTarget.removeAttribute('srcset');
-            e.currentTarget.src = COVER_FALLBACK;
-          }}
-        />
-        <div className="event-card__chips">
-          <EventStateChip state={event.state} />
-          <Badge variant="teal">{event.category}</Badge>
+      {/* Photo; the ink scrim rides behind the words (see .event-card--photo .event-card__body) */}
+      {hasCover && (
+        <div className="event-card__image-wrap">
+          <img
+            {...responsiveImage(coverFor(event), CARD_SIZES)}
+            alt={event.title}
+            className="event-card__image"
+            loading="lazy"
+            decoding="async"
+            width={800}
+            height={1000}
+            onError={(e) => {
+              // srcset would win over a new src, so drop it first.
+              e.currentTarget.removeAttribute('srcset');
+              e.currentTarget.src = COVER_FALLBACK;
+            }}
+          />
         </div>
+      )}
+
+      {/* List rows lead with the date on the wristband colour */}
+      {variant === 'list' && (
+        <div className="event-card__date-block">{dateBlock}</div>
+      )}
+
+      <div className="event-card__chips">
+        <EventStateChip state={event.state} />
       </div>
 
       {/* Body */}
       <div className="event-card__body">
+        <div className="event-card__date-row">
+          {variant !== 'list' && dateBlock}
+          <span className="band event-card__band">{event.category}</span>
+        </div>
         <h3 className="event-card__title">{event.title}</h3>
         <div className="event-card__meta">
-          <span className="event-card__meta-item"><CalendarIcon size={14} /> {formatDateShort(event.start_date)}</span>
-          <span className="event-card__meta-item"><MapPinIcon size={14} /> {event.venue}</span>
-          <span className="event-card__meta-item"><UsersIcon size={14} /> {event.organizer?.name ?? 'Organizer'}</span>
+          <span className="event-card__meta-item">{event.venue}</span>
+          <span className="event-card__meta-item">{event.organizer?.name ?? 'Organizer'}</span>
         </div>
-        <p className="event-card__price">{formatPrice(event.tiers)}</p>
 
         <div className="event-card__footer" onClick={e => e.stopPropagation()}>
+          <p className="event-card__price">{formatPrice(event.tiers)}</p>
           <div className="event-card__actions">
             {showHypeButton && (
               <button
-                className={`hype-btn ${isHyped ? 'hype-btn--hyped' : ''} ${animating ? 'hype-btn--animating' : ''} ${variant === 'featured' ? 'hype-btn--canvas' : ''}`}
+                className={`hype-btn ${isHyped ? 'hype-btn--hyped' : ''}`}
                 onClick={handleHype}
                 aria-pressed={isHyped}
                 aria-label={`${isHyped ? 'Remove hype' : 'Hype'} — ${hypeCount} hypes`}
               >
-                <ZapIcon size={14} filled={isHyped} className="hype-btn__icon" />
-                {hypeCount.toLocaleString()}
+                <span className="hype-btn__icon">
+                  <FlameIcon size={16} filled={isHyped} />
+                  {animating && isHyped && SPARKS.map((s) => (
+                    <span
+                      key={s.deg}
+                      className="hype-btn__spark fx-spark"
+                      style={{ '--dx': s.dx, '--dy': s.dy }}
+                      aria-hidden="true"
+                    />
+                  ))}
+                </span>
+                <span className={`hype-btn__count tnum ${animating ? 'fx-pop' : ''}`}>
+                  {hypeCount.toLocaleString('en-IN')}
+                </span>
+              </button>
+            )}
+            {showWishlistButton && (
+              <button
+                className={`wishlist-btn ${isWishlisted ? 'wishlist-btn--active' : ''}`}
+                onClick={handleWishlist}
+                aria-pressed={isWishlisted}
+                aria-label={isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
+              >
+                <HeartIcon size={18} filled={isWishlisted} />
               </button>
             )}
           </div>
-          {showWishlistButton && (
-            <button
-              className={`wishlist-btn ${isWishlisted ? 'wishlist-btn--active' : ''} ${variant === 'featured' ? 'wishlist-btn--canvas' : ''}`}
-              onClick={handleWishlist}
-              aria-pressed={isWishlisted}
-              aria-label={isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
-            >
-              <HeartIcon size={18} filled={isWishlisted} />
-            </button>
-          )}
         </div>
       </div>
     </Card>
@@ -248,6 +337,7 @@ export function TicketTierCard({ tier, isSelected, onSelect }) {
   const isSoldOut = tier.sold_count >= tier.quantity;
   const isLocked = tier.type === 'college_only';
   const filledClass = soldPct >= 90 ? 'tier-card__capacity-fill--danger' : soldPct >= 70 ? 'tier-card__capacity-fill--warning' : '';
+  const priceLabel = tier.price === 0 ? 'Free' : inr(tier.price);
 
   return (
     <Card
@@ -255,74 +345,100 @@ export function TicketTierCard({ tier, isSelected, onSelect }) {
       isSelected={isSelected}
       onClick={isSoldOut ? undefined : () => onSelect(tier)}
       className={`tier-card ${isSoldOut ? 'tier-card--sold-out' : ''} ${isLocked ? 'tier-card--locked' : ''}`}
-      ariaLabel={`${tier.name} — ₹${tier.price}`}
+      ariaLabel={`${tier.name} — ${inr(tier.price)}`}
     >
       <div className="tier-card__header">
-        <div>
-          <p className="tier-card__name">{tier.name}</p>
+        <div className="tier-card__main">
+          <p className="tier-card__name">
+            {isLocked && <LockIcon size={16} aria-hidden="true" />}
+            {tier.name}
+          </p>
           {tier.college_only && (
-            <p className="type-label-mono" style={{ color: 'var(--color-info)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-              <GraduationCapIcon size={14} /> College Students Only
+            <p className="tier-card__college">
+              <GraduationCapIcon size={14} aria-hidden="true" /> College students only
             </p>
           )}
-        </div>
-        <div style={{ textAlign: 'right' }}>
-          <p className="tier-card__price">{tier.price === 0 ? 'Free' : `₹${tier.price}`}</p>
           {isSoldOut
-            ? <Badge variant="error" size="sm">Sold Out</Badge>
-            : <p className="tier-card__sold">{tier.quantity - tier.sold_count} left</p>
-          }
+            ? <p className="tier-card__sold label-tracked">Sold out</p>
+            : (
+              <p className="tier-card__left">
+                <span className="tnum">{(tier.quantity - tier.sold_count).toLocaleString('en-IN')} left</span>
+                {soldPct >= 70 && (
+                  <span className="tier-card__scarce">
+                    {soldPct >= 90 ? 'Almost sold out!' : 'Filling fast'}
+                  </span>
+                )}
+              </p>
+            )}
         </div>
+        <p className="tier-card__price">{priceLabel}</p>
       </div>
 
       {!isSoldOut && (
-        <>
-          <div className="tier-card__capacity-bar">
-            <div className={`tier-card__capacity-fill ${filledClass}`} style={{ width: `${soldPct}%` }} />
-          </div>
-          {soldPct >= 70 && (
-            <p className="tier-card__lock-msg" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <ZapIcon size={12} filled />
-              {soldPct >= 90 ? 'Almost sold out!' : 'Filling fast'}
-            </p>
-          )}
-        </>
+        <div className="tier-card__capacity-bar" aria-hidden="true">
+          <div className={`tier-card__capacity-fill ${filledClass}`} style={{ width: `${soldPct}%` }} />
+        </div>
       )}
     </Card>
   );
 }
 
 // ── TicketCard (wallet) ───────────────────────────────────────────
+// A ticket stub: paper on the ink ground, a tear line with notches, the
+// booking code always visible below it.
+const TICKET_STAMPS = { used: ['Used', 'stamp--used'], scanned: ['Scanned', ''], revoked: ['Replaced', 'stamp--replaced'] };
+
 export function TicketCard({ ticket }) {
   const navigate = useNavigate();
+  const when = posterDate(ticket.event?.start_date);
+  const stamp = TICKET_STAMPS[ticket.status];
+  const ok = ticket.status === 'valid' || ticket.status === 'issued';
 
   return (
-    <Card padding="md" onClick={() => navigate(buildRoute.ticketDetail(ticket.id))} ariaLabel={`Ticket for ${ticket.event?.title ?? 'event'}`}>
-      <div className="ticket-card">
-        <div className="ticket-card__event-img" aria-hidden="true" style={{ overflow: 'hidden' }}>
-          {ticket.event?.cover_image ? (
-            <img src={ticket.event?.cover_image} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+    <Card padding="md" onClick={() => navigate(buildRoute.ticketDetail(ticket.id))} ariaLabel={`Ticket for ${ticket.event?.title ?? 'event'}`} className="ticket-card stub">
+      <div className="ticket-card__top">
+        <div className="ticket-card__when" aria-hidden="true">
+          {when ? (
+            <>
+              <span className="ticket-card__day">{when.day}</span>
+              <span className="ticket-card__month">{when.bottom}</span>
+            </>
           ) : (
             <CategoryIcon category={ticket.event?.category} size={28} />
           )}
         </div>
         <div className="ticket-card__info">
+          {ticket.event?.category && (
+            <span className={`band ${bandClass(ticket.event.category)} ticket-card__band`}>{ticket.event.category}</span>
+          )}
           <h3 className="ticket-card__event-name">{ticket.event?.title ?? 'Event'}</h3>
-          <div className="ticket-card__meta">
-            <span>{ticket.tier?.name ?? 'Ticket'} · {(ticket.tier?.price ?? 0) === 0 ? 'Free' : `₹${ticket.tier.price}`}</span>
-            <br />
-            <span>{formatDate(ticket.event?.start_date)}</span>
-            <br />
-            <span>Code: {ticket.booking_code}</span>
-          </div>
-          <div className="ticket-card__actions">
-            <Badge variant={ticket.status === 'valid' ? 'success' : ticket.status === 'used' ? 'default' : 'error'}>
-              {ticket.status === 'valid' ? <CheckIcon size={12} /> : ticket.status === 'used' ? <CheckIcon size={12} /> : <XIcon size={12} />}
-              {ticket.status.replace('_', ' ')}
-            </Badge>
-          </div>
+          <p className="ticket-card__meta">{formatDate(ticket.event?.start_date)}</p>
+          <p className="ticket-card__meta ticket-card__meta--strong">
+            {ticket.tier?.name ?? 'Ticket'} · <span className="mono">{(ticket.tier?.price ?? 0) === 0 ? 'Free' : inr(ticket.tier.price)}</span>
+          </p>
         </div>
       </div>
+
+      <div className="wallet-tear" aria-hidden="true">
+        <span className="wallet-tear__notch wallet-tear__notch--left" />
+        <span className="wallet-tear__notch wallet-tear__notch--right" />
+      </div>
+
+      <div className="ticket-card__bottom">
+        <span className="ticket-card__code-wrap">
+          <span className="stub-label">Booking code</span>
+          <span className="ticket-card__code mono">{ticket.booking_code}</span>
+        </span>
+        {stamp ? (
+          <span className={`stamp ticket-card__stamp ${stamp[1]}`}>{stamp[0]}</span>
+        ) : (
+          <span className={`status-chip ${ok ? 'status-chip--ok' : 'status-chip--stop'} ticket-card__status`}>
+            {ok ? <CheckIcon size={12} aria-hidden="true" /> : <XIcon size={12} aria-hidden="true" />}
+            {ticket.status.replace('_', ' ')}
+          </span>
+        )}
+      </div>
+      <span className="stub__perf" aria-hidden="true" />
     </Card>
   );
 }
@@ -356,55 +472,55 @@ export function QRDisplay({ ticket }) {
     return () => { cancelled = true; };
   }, [payload, revealed]);
 
+  const code = (
+    <div className="qr-display__foot">
+      <span className="stub-label">Booking code</span>
+      <p className="qr-display__code">{ticket.booking_code}</p>
+    </div>
+  );
+
+  // Sealed: the organiser has not opened the gate, so no code is drawn.
   if (!revealed) {
     return (
       <div className="qr-display">
         <div className="qr-display__frame qr-display__frame--locked">
           <div className="qr-locked">
-            <motion.div
-              animate={{ opacity: [0.45, 1, 0.45] }}
-              transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
-            >
-              <TicketIcon size={44} />
-            </motion.div>
-            <p className="type-label-mono" style={{ marginTop: 12 }}>Code not released</p>
-            <p className="type-body-sm" style={{ marginTop: 6, opacity: 0.7, maxWidth: 190 }}>
+            <span className="qr-locked__icon" aria-hidden="true"><LockIcon size={30} /></span>
+            <p className="qr-locked__title">Sealed till the gate opens</p>
+            <p className="qr-locked__body">
               The organizer releases QR codes shortly before doors open.
             </p>
           </div>
         </div>
-        <p className="qr-display__code">{ticket.booking_code}</p>
+        {code}
       </div>
     );
   }
 
   return (
     <div className="qr-display">
-      <motion.div
-        className="qr-display__frame"
-        initial={{ opacity: 0, scale: 0.94 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-      >
+      <div className="qr-display__frame">
         <canvas
           ref={canvasRef}
           width={220}
           height={220}
           aria-label={`QR code for ${ticket.event?.title ?? 'this'} ticket`}
-          style={{ display: 'block', userSelect: 'none', pointerEvents: 'none' }}
+          className="qr-display__canvas fx-sharpen"
         />
-        {error && <p className="type-body-sm" style={{ padding: 16 }}>{error}</p>}
+        {/* The seal lifts off once, as the code arrives. */}
+        <span className="qr-display__seal fx-unseal" aria-hidden="true"><LockIcon size={36} /></span>
+        {error && <p className="qr-display__error">{error}</p>}
         {ticket.status === 'used' && (
           <div className="qr-display__used-overlay">
-            <CheckIcon size={48} />
-            <p className="type-label-mono">Ticket Used</p>
+            <span className="stamp stamp--used">Used</span>
+            <span className="visually-hidden">Ticket used</span>
           </div>
         )}
-      </motion.div>
-      <p className="qr-display__warning" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-        <AlertTriangleIcon size={14} /> Show this screen at the gate
+      </div>
+      <p className="qr-display__warning">
+        <AlertTriangleIcon size={16} aria-hidden="true" /> Show this screen at the gate
       </p>
-      <p className="qr-display__code">{ticket.booking_code}</p>
+      {code}
     </div>
   );
 }
@@ -413,13 +529,14 @@ export function QRDisplay({ ticket }) {
 export function LevelBadge({ level, size = 'md', showLabel = true }) {
   const color = LEVEL_COLORS[level] || 'var(--color-ink)';
   const label = LEVEL_LABELS[level] || level;
-  const dotSize = size === 'sm' ? 8 : size === 'lg' ? 14 : 10;
 
+  // The level colour lives on the dot; the word takes the text colour of
+  // its ground, since bronze, silver and gold fail as text on paper.
   return (
-    <span className="level-badge">
-      <span className="level-badge__dot" style={{ backgroundColor: color, width: dotSize, height: dotSize }} aria-hidden="true" />
+    <span className={`level-badge level-badge--${size}`}>
+      <span className="level-badge__dot" style={{ backgroundColor: color }} aria-hidden="true" />
       {showLabel && (
-        <span className="level-badge__label" style={{ color }}>{label}</span>
+        <span className="level-badge__label">{label}</span>
       )}
     </span>
   );
@@ -428,17 +545,17 @@ export function LevelBadge({ level, size = 'md', showLabel = true }) {
 // ── PrimeBadge ────────────────────────────────────────────────────
 export function PrimeBadge() {
   return (
-    <Badge variant="prime" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-      <ZapIcon size={12} filled /> Prime
-    </Badge>
+    <span className="prime-badge">
+      <ZapIcon size={12} filled aria-hidden="true" /> Prime
+    </span>
   );
 }
 
 export function PrimePassBadge() {
   return (
-    <Badge variant="accent" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-      <SparklesIcon size={12} /> Prime Pass
-    </Badge>
+    <span className="prime-badge">
+      <SparklesIcon size={12} aria-hidden="true" /> Prime Pass
+    </span>
   );
 }
 
@@ -456,11 +573,11 @@ export function ReviewCard({ review }) {
       <div className="review-card__header">
         <Avatar name={authorName} src={author.avatar_url} size="sm" />
         <div className="review-card__user">
-          <p className="review-card__user-name" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <p className="review-card__user-name">
             {authorName}
             {review.is_prime_review && (
-              <span className="review-card__prime-tag" style={{ marginLeft: 4 }}>
-                <ZapIcon size={10} filled /> Prime
+              <span className="review-card__prime-tag">
+                <ZapIcon size={10} filled aria-hidden="true" /> Prime
               </span>
             )}
           </p>
@@ -489,10 +606,10 @@ export function ReviewForm({ eventId, onSubmit }) {
   };
 
   return (
-    <Card padding="md">
+    <Card padding="md" className="review-form">
       <form onSubmit={handleSubmit}>
-        <p className="type-label-mono" style={{ marginBottom: 12 }}>Write a Review</p>
-        <div style={{ marginBottom: 16 }}>
+        <p className="review-form__title">Write a review</p>
+        <div className="review-form__stars">
           <StarRating value={rating} interactive onChange={setRating} size={28} />
         </div>
         <textarea
@@ -500,8 +617,7 @@ export function ReviewForm({ eventId, onSubmit }) {
           onChange={e => setComment(e.target.value)}
           placeholder="Share your experience (optional)"
           rows={4}
-          className="textarea-field"
-          style={{ marginBottom: 12 }}
+          className="textarea-field review-form__field"
         />
         <Button type="submit" variant="primary">Submit Review</Button>
       </form>
@@ -553,14 +669,14 @@ export function OrganizerCard({ org, onFollow }) {
   return (
     <Card variant="sage" padding="md" className="org-card">
       <div className="org-card__header">
-        <Avatar name={org.name} src={org.avatar} size="md" />
+        <Avatar name={org.name} src={org.avatar} size="md" className="org-card__avatar" />
         <div className="org-card__info">
           <h3 className="org-card__name">{org.name}</h3>
           {/* The rank read org.score_rank, which the API does not return
               and never has, so every organizer showed "#undefined
               Organizer". The tier is the part that is real. */}
           <p className="org-card__rank">
-            <CheckIcon size={14} /> Organizer{tier ? ` · ${tier}` : ''}
+            <CheckIcon size={14} aria-hidden="true" /> Organizer{tier ? ` · ${tier}` : ''}
           </p>
         </div>
         <Button
@@ -568,19 +684,21 @@ export function OrganizerCard({ org, onFollow }) {
           size="sm"
           onClick={handleFollow}
           isLoading={followMutation.isPending}
+          aria-pressed={following}
+          className={`org-card__follow ${following ? 'org-card__follow--on' : ''}`}
         >
           {following ? 'Following' : 'Follow'}
         </Button>
       </div>
       {org.description && (
-        <p className="type-body-xs" style={{ color: 'rgba(22, 16, 31,0.7)', lineHeight: 'var(--lh-body-xs)' }}>{org.description}</p>
+        <p className="org-card__desc">{org.description}</p>
       )}
-      <div className="org-card__stats">
-        <span className="type-label-mono">
-          {(org.successful_events_count ?? 0).toLocaleString()} events
+      <div className="org-card__stats tnum">
+        <span>
+          {(org.successful_events_count ?? 0).toLocaleString('en-IN')} events
         </span>
-        <span className="type-label-mono">
-          {(org.followers ?? 0).toLocaleString()} followers
+        <span>
+          {(org.followers ?? 0).toLocaleString('en-IN')} followers
         </span>
       </div>
     </Card>
@@ -598,8 +716,10 @@ export function EarlyAccessBanner({ event }) {
       <div className="section-container">
         <div className="early-access-banner">
           <div className="early-access-banner__left">
-            <p className="early-access-banner__label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {isPrimeWindow ? <><ZapIcon size={16} filled /> Prime Early Access Open</> : <><TicketIcon size={16} /> General Sale Open</>}
+            <p className="early-access-banner__label">
+              {isPrimeWindow
+                ? <><ZapIcon size={16} filled aria-hidden="true" /> Prime Early Access Open</>
+                : <><TicketIcon size={16} aria-hidden="true" /> General Sale Open</>}
             </p>
             <p className="early-access-banner__desc">
               {isPrimeWindow
@@ -607,7 +727,9 @@ export function EarlyAccessBanner({ event }) {
                 : 'Tickets available to everyone. Grab yours now!'}
             </p>
           </div>
-          <Badge variant="canvas">{event.state === 'early_access' ? 'Prime Window' : 'On Sale Now'}</Badge>
+          <span className={`early-access-banner__chip ${isPrimeWindow ? 'early-access-banner__chip--prime' : ''}`}>
+            {event.state === 'early_access' ? 'Prime Window' : 'On Sale Now'}
+          </span>
         </div>
       </div>
     </div>

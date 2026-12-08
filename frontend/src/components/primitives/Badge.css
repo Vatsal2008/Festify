@@ -1,65 +1,62 @@
-/* components/primitives/Badge.css */
+/* components/primitives/Badge.css
+   Badges are status chips: a pill with a word in it, colour only ever
+   backing up the word. Lime appears on one badge only, Ongoing, because
+   that is the event happening right now. */
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-family: var(--font-mono);
-  font-size: var(--text-label-mono);
-  font-weight: 500;
-  letter-spacing: var(--ls-label-mono);
-  text-transform: uppercase;
-  line-height: 1;
-  border-radius: var(--radius-sm);
-  padding: 3px 8px;
-  white-space: nowrap;
-}
-
-.badge--sm  { font-size: 11px; padding: 2px 6px; }
-.badge--md  { font-size: var(--text-label-mono); padding: 3px 8px; }
-.badge--lg  { font-size: 13px; padding: 4px 10px; }
-
-/* Variants */
-.badge--default  { background: var(--color-surface-cool); color: var(--color-ink); }
-.badge--teal     { background: var(--color-ink); color: var(--color-canvas); }
-.badge--accent   { background: var(--color-accent); color: var(--color-ink); }
-/* The bright rung is the fill colour; on its own 10% tint it measured
-   1.83:1. Text takes the dark rung of the same hue instead. */
-.badge--success  { background: var(--color-success-bg); color: var(--color-success-text); border: 1px solid var(--color-success); }
-.badge--warning  { background: var(--color-warning-bg); color: var(--color-warning-text); border: 1px solid var(--color-warning); }
-.badge--error    { background: var(--color-error-bg);   color: var(--color-error);   border: 1px solid var(--color-error); }
-.badge--info     { background: var(--color-info-bg);    color: var(--color-info);    border: 1px solid var(--color-info); }
-.badge--canvas   { background: transparent; color: var(--color-canvas); border: 1px solid var(--color-canvas); }
-
-/* Prime is the platform's highest-status badge — gets the full impact
-   treatment: ink border, squared manga-panel edge, hard offset shadow. */
-.badge--prime {
-  background: var(--level-prime);
-  color: var(--color-ink);
-  border: 1.5px solid var(--color-ink);
-  border-radius: var(--radius-none);
-  box-shadow: 2px 2px 0 var(--color-ink);
+  gap: 6px;
+  min-height: 24px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-body);
+  font-size: 12px;
   font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  background: var(--chip-quiet-bg);
+  color: var(--chip-quiet-fg);
 }
 
-/* Event State badges */
-.badge--state-draft        { background: rgba(138,127,158,0.15); color: var(--state-draft-text); }
-.badge--state-pending      { background: var(--color-warning-bg); color: var(--state-pending-text); }
-.badge--state-live         { background: rgba(212,255,61,0.15); color: var(--color-ink); border: 1px solid var(--state-live); }
-.badge--state-early-access { background: rgba(255, 61, 138,0.2); color: var(--color-ink); }
-.badge--state-on-sale      { background: rgba(108, 77, 255,0.1); color: var(--state-on-sale-text); }
-.badge--state-sold-out     { background: var(--color-error-bg); color: var(--state-sold-out-text); }
-.badge--state-ongoing      { background: rgba(255,61,138,0.12); color: var(--state-ongoing-text); }
-.badge--state-completed    { background: rgba(138,127,158,0.15); color: var(--state-completed-text); }
-.badge--state-expired      { background: rgba(138,127,158,0.15); color: var(--state-completed-text); }
-.badge--state-postponed    { background: var(--color-warning-bg); color: var(--state-postponed-text); }
-.badge--state-cancelled    { background: var(--color-error-bg); color: var(--state-cancelled-text); }
+.badge--sm  { min-height: 20px; padding: 2px 8px; font-size: 11px; }
+.badge--md  { min-height: 24px; padding: 3px 10px; font-size: 12px; }
+.badge--lg  { min-height: 30px; padding: 4px 12px; font-size: 13px; }
 
-/* "Live" gets the anime urgency treatment — small pulse, it's the one
-   badge that means "happening right now, act fast" */
-.badge--state-live {
-  animation: badge-live-pulse 1.6s ease-in-out infinite;
-}
-@keyframes badge-live-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(212,255,61,0.5); }
-  50%      { box-shadow: 0 0 0 4px rgba(212,255,61,0); }
+/* ── Variants ── */
+/* Quiet: sand on paper. */
+.badge--default  { background: var(--chip-quiet-bg); color: var(--chip-quiet-fg); }
+/* Solid: the ground's text colour as the fill, so it reads on paper and on ink. */
+.badge--teal     { background: var(--ground-text, var(--color-ink)); color: var(--ground-bg, var(--color-canvas)); }
+/* Pink is a fill with ink on it, never text on paper. */
+.badge--accent   { background: var(--color-hype); color: var(--color-ink); }
+.badge--success  { background: var(--chip-ok-bg);   color: var(--chip-ok-fg); }
+.badge--warning  { background: var(--chip-wait-bg); color: var(--chip-wait-fg); }
+.badge--error    { background: var(--chip-stop-bg); color: var(--chip-stop-fg); }
+.badge--info     { background: var(--color-surface-cool); color: var(--color-info-text); }
+/* Outline chip for an ink ground. */
+.badge--canvas   { background: transparent; color: var(--text-on-ink); box-shadow: inset 0 0 0 1.5px var(--ink-dash); }
+/* Prime is hype pink. Lime stays reserved for live now and scarcity. */
+.badge--prime    { background: var(--color-hype); color: var(--color-ink); }
+
+/* ── Event state ── */
+.badge--state-draft        { background: var(--chip-quiet-bg); color: var(--chip-quiet-fg); }
+.badge--state-pending      { background: var(--chip-wait-bg);  color: var(--chip-wait-fg); }
+.badge--state-live         { background: var(--chip-ok-bg);    color: var(--chip-ok-fg); }
+.badge--state-early-access { background: var(--color-hype);    color: var(--color-ink); }
+.badge--state-on-sale      { background: var(--chip-ok-bg);    color: var(--chip-ok-fg); }
+.badge--state-sold-out     { background: var(--chip-quiet-bg); color: var(--chip-quiet-fg); }
+.badge--state-completed    { background: var(--chip-quiet-bg); color: var(--chip-quiet-fg); }
+.badge--state-expired      { background: var(--chip-quiet-bg); color: var(--chip-quiet-fg); }
+.badge--state-postponed    { background: var(--chip-wait-bg);  color: var(--chip-wait-fg); }
+.badge--state-cancelled    { background: var(--chip-stop-bg);  color: var(--chip-stop-fg); }
+/* Ongoing is live now: the lime live chip with its pulsing dot. */
+.badge--state-ongoing {
+  min-height: 28px;
+  padding: 0 12px 0 10px;
+  gap: 8px;
+  letter-spacing: .12em;
+  background: var(--color-live);
+  color: var(--color-ink);
 }

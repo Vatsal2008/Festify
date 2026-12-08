@@ -94,7 +94,7 @@ function RequireAuth({ children }) {
 
 function LoadingScreen() {
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--color-canvas)' }}>
+    <div className="night-screen on-ink">
       <Spinner size="lg" />
     </div>
   );
@@ -125,16 +125,12 @@ function RestoreMode({ children }) {
 
 function NotFoundPage() {
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'var(--color-ink)', color: 'var(--color-canvas)', gap: 'var(--space-xl)', textAlign: 'center', padding: 'var(--space-xl)' }}>
-      <p style={{ fontFamily: 'var(--font-display)', fontSize: 120, lineHeight: 1, fontWeight: 800, color: 'var(--color-accent)' }}>404</p>
-      <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 'var(--text-display-md)', fontWeight: 700 }}>Page not found</h1>
-      <p style={{ fontFamily: 'var(--font-body)', fontSize: 'var(--text-body-md)', color: 'rgba(251, 247, 240,0.7)' }}>The page you're looking for doesn't exist or has moved.</p>
-      <a
-        href="/"
-        className="impact-flash-on-active"
-        style={{ background: 'var(--color-accent)', color: 'var(--color-canvas)', border: '2px solid var(--color-canvas)', padding: '12px 32px', fontFamily: 'var(--font-ui)', fontWeight: 700, textDecoration: 'none', fontSize: 16 }}
-      >
-        Back to Home
+    <div className="night-screen on-ink">
+      <p className="not-found__code">404</p>
+      <h1 className="not-found__title">Page not found</h1>
+      <p className="not-found__sub">The page you're looking for doesn't exist or has moved.</p>
+      <a href="/" className="btn btn--primary btn--lg not-found__cta">
+        Back to home
       </a>
     </div>
   );
@@ -223,9 +219,6 @@ export default function App() {
 
       {/* Global toast container */}
       <ToastContainer />
-
-      {/* Inline animation for scanner sweep */}
-      <style>{`@keyframes scanner-sweep { 0%, 100% { top: 0; opacity: 0.8; } 50% { top: calc(100% - 2px); opacity: 1; } }`}</style>
     </>
   );
 }

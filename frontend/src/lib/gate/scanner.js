@@ -91,7 +91,7 @@ export async function classify(code, manifest, day, localAdmits) {
       tone: 'warn',
       title: 'Already scanned',
       detail: here
-        ? `Admitted at this gate at ${new Date(here).toLocaleTimeString()}. Don't admit again.`
+        ? `Admitted at this gate at ${new Date(here).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}. Don't admit again.`
         : "Already checked in. Don't admit again.",
       ticketId,
       queue: true,

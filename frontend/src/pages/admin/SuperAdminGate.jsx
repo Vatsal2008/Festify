@@ -45,13 +45,13 @@ export default function SuperAdminGate({ children }) {
   if (statusQuery.isError) {
     return (
       <Centered>
-        <ShieldIcon size={36} style={{ color: 'var(--color-accent)' }} />
-        <h1 className="type-display-md">Could not check your access</h1>
-        <p className="type-body-md" style={{ color: 'rgba(251,247,240,0.75)', maxWidth: 420 }}>
+        <span className="sa-gate__mark" aria-hidden="true"><ShieldIcon size={32} /></span>
+        <h1 className="sa-gate__title">Could not check your access</h1>
+        <p className="sa-gate__sub">
           {apiError(statusQuery.error)}
         </p>
-        <div style={{ display: 'flex', gap: 'var(--space-md)' }}>
-          <Button variant="primary" onClick={() => statusQuery.refetch()}>Try again</Button>
+        <div className="sa-gate__actions">
+          <Button variant="primary" onClick={() => statusQuery.refetch()}>Retry</Button>
           <Button variant="ghost-canvas" onClick={() => navigate('/super', { replace: true })}>
             Sign in again
           </Button>
@@ -67,11 +67,7 @@ export default function SuperAdminGate({ children }) {
 
 function Centered({ children }) {
   return (
-    <div style={{
-      minHeight: '100vh', background: 'var(--color-ink)', color: 'var(--color-canvas)',
-      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-      gap: 'var(--space-xl)', padding: 'var(--space-xl)', textAlign: 'center',
-    }}>
+    <div className="night-screen on-ink">
       {children}
     </div>
   );

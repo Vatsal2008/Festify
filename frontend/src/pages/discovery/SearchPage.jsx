@@ -7,12 +7,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { PageShell, CanvasBand } from '@/components/layout';
+import { PageShell, TealBand } from '@/components/layout';
 import { EventCard, EventGridSkeleton } from '@/components/domain';
 import { Tag, Modal } from '@/components/primitives';
 import Button from '@/components/primitives/Button';
 import { eventsApi, platformApi } from '@/lib/api/endpoints';
 import { apiError } from '@/lib/api/client';
+import { XIcon } from '@/components/icons/Icons';
+import { format } from 'date-fns';
 import '@/pages/pages.css';
 import './search.css';
 
@@ -58,6 +60,8 @@ function readFilters(params) {
 // Dates are picked as local calendar days; the API wants instants.
 const dayStart = (d) => new Date(`${d}T00:00:00`).toISOString();
 const dayEnd = (d) => new Date(`${d}T23:59:59.999`).toISOString();
+/** "Sat 12 Dec", for the applied-filter chips. Display only. */
+const dayLabel = (d) => { try { return format(new Date(`${d}T00:00:00`), 'EEE d MMM'); } catch { return d; } };
 
 function FilterFields({ filters, update, colleges, idPrefix }) {
   return (
@@ -165,6 +169,16 @@ export default function SearchPage() {
     + (filters.category !== 'All' ? 1 : 0);
   const clearFilters = () => update({ category: 'All', college: '', from: '', to: '', price: '' });
 
+  // The filters in force, each a chip that clears just itself.
+  const collegeName = colleges.find((c) => String(c.id) === filters.college)?.name;
+  const applied = [
+    filters.category !== 'All' && { key: 'category', label: filters.category },
+    filters.college && { key: 'college', label: collegeName || 'College' },
+    filters.from && { key: 'from', label: `From ${dayLabel(filters.from)}` },
+    filters.to && { key: 'to', label: `To ${dayLabel(filters.to)}` },
+    filters.price !== '' && { key: 'price', label: PRICE_OPTIONS.find((p) => p.value === filters.price)?.label ?? `Up to ₹${Number.isFinite(+filters.price) ? (+filters.price).toLocaleString('en-IN') : filters.price}` },
+  ].filter(Boolean);
+
   const status = results.isLoading
     ? 'Searching…'
     : results.isError && !items.length
@@ -173,7 +187,7 @@ export default function SearchPage() {
 
   return (
     <PageShell>
-      <CanvasBand>
+      <TealBand className="search-band discovery-page">
         <header className="search-head">
           <h1 className="type-display-md">Find your next fest</h1>
           <form role="search" className="search-bar" onSubmit={(e) => { e.preventDefault(); update({ q: input.trim() }); }}>
@@ -207,7 +221,8 @@ export default function SearchPage() {
             aria-expanded={sheetOpen}
             onClick={() => setSheetOpen(true)}
           >
-            Filters{activeCount ? ` (${activeCount})` : ''}
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M4 6h16M7 12h10M10 18h4" /></svg>
+            Filters{activeCount ? ` · ${activeCount}` : ''}
           </button>
           <div className="search-inline-filters">
             <FilterFields filters={filters} update={update} colleges={colleges} idPrefix="inline" />
@@ -220,8 +235,21 @@ export default function SearchPage() {
           </label>
         </div>
 
+        {applied.length > 0 && (
+          <ul className="search-applied" aria-label="Applied filters">
+            {applied.map((f) => (
+              <li key={f.key}>
+                <button type="button" className="search-chip" onClick={() => update({ [f.key]: '' })} aria-label={`Remove filter ${f.label}`}>
+                  {f.label}
+                  <XIcon size={16} strokeWidth={2.6} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
         <div className="search-status">
-          <p className="type-label-mono" aria-live="polite">{status}</p>
+          <p className="search-status__line" aria-live="polite">{status}</p>
           {activeCount > 0 && (
             <button type="button" className="search-clear" onClick={clearFilters}>Clear filters</button>
           )}
@@ -231,9 +259,15 @@ export default function SearchPage() {
           <EventGridSkeleton count={6} label="Searching" />
         ) : results.isError && !items.length ? (
           <div className="empty-state" role="alert">
+            <span className="empty-state__mark" aria-hidden="true">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v6M12 17h.01" />
+              </svg>
+            </span>
             <h2 className="empty-state__title">Couldn&apos;t search right now</h2>
             <p className="empty-state__sub">{apiError(results.error)}</p>
-            <Button variant="primary" onClick={() => results.refetch()}>Try again</Button>
+            <Button variant="primary" onClick={() => results.refetch()}>Retry</Button>
           </div>
         ) : items.length === 0 && !hasNextPage && !isFetchingNextPage ? (
           <div className="empty-state">
@@ -279,7 +313,7 @@ export default function SearchPage() {
         >
           <FilterFields filters={filters} update={update} colleges={colleges} idPrefix="sheet" />
         </Modal>
-      </CanvasBand>
+      </TealBand>
     </PageShell>
   );
 }

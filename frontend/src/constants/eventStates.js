@@ -19,7 +19,7 @@ export const EVENT_STATE_LABELS = {
   early_access: 'Early Access',
   on_sale:      'On Sale',
   sold_out:     'Sold Out',
-  ongoing:      'Ongoing',
+  ongoing:      'Live now',
   completed:    'Completed',
   postponed:    'Postponed',
   cancelled:    'Cancelled',

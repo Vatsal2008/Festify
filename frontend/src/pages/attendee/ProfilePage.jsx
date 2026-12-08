@@ -1,5 +1,5 @@
-// pages/attendee/ProfilePage.jsx — Compact 100vh fitted Profile view with matching hero background
-import { PageShell, TealBand, CanvasBand } from '@/components/layout';
+// pages/attendee/ProfilePage.jsx — The attendee's own account, on ink
+import { PageShell, TealBand } from '@/components/layout';
 import { LevelBadge, PrimePassBadge } from '@/components/domain';
 import { Avatar, ProgressBar } from '@/components/primitives/Primitives';
 import Button from '@/components/primitives/Button';
@@ -8,9 +8,18 @@ import { useAuth } from '@/lib/auth/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import {
   TicketIcon, HeartIcon, UsersIcon, StarIcon, SparklesIcon, BellIcon,
-  GraduationCapIcon, CheckIcon
+  GraduationCapIcon, CheckIcon, ArrowRightIcon
 } from '@/components/icons/Icons';
+import { format } from 'date-fns';
 import '@/pages/pages.css';
+
+// "Sat 12 Dec", with the year only when it isn't this year.
+function dayLabel(v) {
+  try {
+    const d = new Date(v);
+    return format(d, d.getFullYear() === new Date().getFullYear() ? 'EEE d MMM' : 'EEE d MMM yyyy');
+  } catch { return null; }
+}
 
 export default function ProfilePage() {
   const { user, logout } = useAuth();
@@ -44,133 +53,115 @@ export default function ProfilePage() {
   const level = user.level ?? { key: 'bronze', label: 'Bronze', events_attended: 0, percent: 0 };
   const isPrime = !!user.is_prime;
   const primeRenews = user.prime_pass_expires_at
-    ? new Date(user.prime_pass_expires_at).toLocaleDateString('en-GB',
-        { day: '2-digit', month: '2-digit', year: 'numeric' })
+    ? dayLabel(user.prime_pass_expires_at)
     : null;
 
   return (
     <PageShell>
-      <div style={{ minHeight: 'calc(100vh - 88px)', display: 'flex', flexDirection: 'column' }}>
-        {/* ── Profile Hero (matching dark ink background) ── */}
-        <TealBand
-          style={{
-            marginTop: 'calc(-1 * (var(--nav-height) + 32px))',
-            paddingTop: 'calc(var(--nav-height) + 48px)',
-            paddingBottom: 'var(--space-2xl)',
-            backgroundColor: 'var(--color-ink)',
-          }}
-        >
-          <div className="profile-hero">
-            <Avatar name={user.name} size="xl" level={level.key} src={user.avatar_url} />
-            <div className="profile-hero__info">
-              <h1 className="profile-hero__name">{user.name}</h1>
-              <p className="type-body-md" style={{ color: 'rgba(251, 247, 240,0.75)', marginBottom: 'var(--space-sm)' }}>{user.email}</p>
-              {user.college_name && (
-                <p className="type-body-sm" style={{ color: 'rgba(251, 247, 240,0.65)', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                  <GraduationCapIcon size={16} /> {user.college_name}
-                </p>
-              )}
-              <div className="profile-hero__badges">
-                <LevelBadge level={level.key} />
-                {isPrime && <PrimePassBadge />}
-                {user.college_verified && (
-                  <Badge variant="canvas" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <CheckIcon size={12} /> Verified Student
-                  </Badge>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Level Progress */}
-          <div style={{ marginTop: 'var(--space-xl)', maxWidth: 480 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-              <span className="type-label-mono" style={{ color: 'rgba(251, 247, 240,0.7)' }}>
-                Level: {level.label}
-              </span>
-              {!level.is_max && level.next_label && (
-                <span className="type-label-mono" style={{ color: 'rgba(251, 247, 240,0.65)' }}>
-                  {level.events_to_next} more for {level.next_label}
-                </span>
-              )}
-            </div>
-            <ProgressBar
-              value={level.percent}
-              max={100}
-              variant="prime"
-              size="sm"
-              ariaLabel={`${level.label} level, ${level.events_attended} events attended`}
-            />
-            <p className="type-body-sm" style={{ color: 'rgba(251, 247, 240,0.65)', marginTop: 6 }}>
-              {level.is_max
-                ? `${level.events_attended} events attended — top tier reached.`
-                : `${level.events_attended}/${level.next_at} events attended for ${level.next_label}.`}
-              {isPrime
-                ? `  ·  Prime active${primeRenews ? `, renews ${primeRenews}` : ''}.`
-                : ''}
-            </p>
-          </div>
-        </TealBand>
-
-        {/* ── Stats ── */}
-        <CanvasBand variant="compact">
-          <div className="profile-stats">
-            {[
-              { value: level.events_attended, label: 'Events Attended' },
-              { value: level.label, label: 'Level' },
-              { value: isPrime ? <SparklesIcon size={20} /> : '—', label: 'Prime Member' },
-            ].map(stat => (
-              <div key={stat.label} className="profile-stat">
-                <p className="profile-stat__value">{stat.value}</p>
-                <p className="profile-stat__label">{stat.label}</p>
-              </div>
-            ))}
-          </div>
-        </CanvasBand>
-
-        {/* ── Quick Links (Fitted for single screen view) ── */}
-        <CanvasBand style={{ flex: 1, padding: 'var(--space-xl) 0' }}>
-          <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-lg)' }}>My Account</h2>
-          <div className="profile-quick-links">
-            {quickLinks.map(link => (
-              <button
-                key={link.path}
-                onClick={() => navigate(link.path)}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: 'var(--space-lg)',
-                  border: 'var(--border-hairline)',
-                  borderRadius: 'var(--radius-lg)',
-                  background: 'none',
-                  cursor: 'pointer',
-                  transition: 'all var(--duration-fast) var(--ease-out)',
-                }}
-                onMouseEnter={e => { e.currentTarget.style.background = 'var(--color-surface-sage)'; e.currentTarget.style.borderColor = 'var(--color-accent)'; }}
-                onMouseLeave={e => { e.currentTarget.style.background = 'none'; e.currentTarget.style.borderColor = 'var(--color-hairline)'; }}
-                aria-label={link.label}
-              >
-                <span aria-hidden="true" style={{ color: 'var(--color-ink)' }}>{link.icon}</span>
-                <span className="type-label-mono" style={{ fontSize: 11 }}>{link.label}</span>
-              </button>
-            ))}
-          </div>
-
-          <div style={{ marginTop: 'var(--space-xl)', paddingTop: 'var(--space-lg)', borderTop: 'var(--border-hairline)', display: 'flex', gap: 'var(--space-lg)', justifyContent: 'flex-end' }}>
-            {/* Someone who already runs an organization has nothing to
-                apply for. Offering it again reads as the approval not
-                having worked. */}
-            {!isOrganizer && (
-              <Button variant="ghost" size="sm" onClick={() => navigate('/organizer-application')}>
-                Apply as Organizer
-              </Button>
+      {/* ── Profile hero ── */}
+      <TealBand variant="hero" className="att-band profile-band">
+        <div className="profile-hero">
+          <Avatar name={user.name} size="xl" level={level.key} src={user.avatar_url} />
+          <div className="profile-hero__info">
+            <h1 className="profile-hero__name">{user.name}</h1>
+            <p className="profile-hero__email">{user.email}</p>
+            {user.college_name && (
+              <p className="profile-hero__college">
+                <GraduationCapIcon size={16} aria-hidden="true" /> {user.college_name}
+              </p>
             )}
-            <Button variant="danger" size="sm" onClick={() => { logout(); navigate('/'); }}>Sign Out</Button>
+            <div className="profile-hero__badges">
+              <LevelBadge level={level.key} />
+              {isPrime && <PrimePassBadge />}
+              {user.college_verified && (
+                <Badge variant="canvas">
+                  <CheckIcon size={12} aria-hidden="true" /> Verified Student
+                </Badge>
+              )}
+            </div>
           </div>
-        </CanvasBand>
-      </div>
+        </div>
+
+        {/* Level progress */}
+        <div className="profile-level">
+          <div className="profile-level__row">
+            <span className="label-tracked profile-level__label">
+              Level: {level.label}
+            </span>
+            {!level.is_max && level.next_label && (
+              <span className="label-tracked profile-level__next">
+                {level.events_to_next} more for {level.next_label}
+              </span>
+            )}
+          </div>
+          <ProgressBar
+            value={level.percent}
+            max={100}
+            variant="prime"
+            size="md"
+            ariaLabel={`${level.label} level, ${level.events_attended} events attended`}
+          />
+          <p className="profile-level__note">
+            {level.is_max
+              ? `${level.events_attended} events attended — top tier reached.`
+              : `${level.events_attended}/${level.next_at} events attended for ${level.next_label}.`}
+            {isPrime
+              ? `  ·  Prime active${primeRenews ? `, renews ${primeRenews}` : ''}.`
+              : ''}
+          </p>
+        </div>
+
+        {/* ── Stats, on a paper stub ── */}
+        <div className="stub on-paper profile-stats">
+          {[
+            { value: level.events_attended, label: 'Events Attended' },
+            { value: level.label, label: 'Level' },
+            {
+              value: isPrime
+                ? <span role="img" aria-label="Active"><SparklesIcon size={28} aria-hidden="true" /></span>
+                : '—',
+              label: 'Prime Member',
+            },
+          ].map(stat => (
+            <div key={stat.label} className="profile-stat">
+              <p className="profile-stat__value tnum">{stat.value}</p>
+              <p className="profile-stat__label">{stat.label}</p>
+            </div>
+          ))}
+        </div>
+      </TealBand>
+
+      {/* ── Account links ── */}
+      <TealBand className="att-band att-band--body">
+        <h2 className="label-tracked att-section-label">My Account</h2>
+        <div className="profile-quick-links">
+          {quickLinks.map(link => (
+            <button
+              key={link.path}
+              type="button"
+              className="profile-link"
+              onClick={() => navigate(link.path)}
+              aria-label={link.label}
+            >
+              <span aria-hidden="true" className="profile-link__icon">{link.icon}</span>
+              <span className="profile-link__label">{link.label}</span>
+              <ArrowRightIcon size={20} aria-hidden="true" className="profile-link__arrow" />
+            </button>
+          ))}
+        </div>
+
+        <div className="profile-actions">
+          {/* Someone who already runs an organization has nothing to
+              apply for. Offering it again reads as the approval not
+              having worked. */}
+          {!isOrganizer && (
+            <Button variant="secondary" onClick={() => navigate('/organizer-application')}>
+              Apply as Organizer
+            </Button>
+          )}
+          <Button variant="danger" onClick={() => { logout(); navigate('/'); }}>Sign Out</Button>
+        </div>
+      </TealBand>
     </PageShell>
   );
 }
