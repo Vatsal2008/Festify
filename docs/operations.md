@@ -16,6 +16,12 @@ Merging to `main` deploys (Render and Vercel). Do these first, in order.
      domain verified in Resend) — works on Render's free tier and does not
      depend on a machine being online; or
    - set `LOCAL_MAIL_URL` (and `LOCAL_API_KEY`) on Render to keep the relay.
+   - or use the Vercel relay (`frontend/api/mail/send.py`), which sends
+     through Gmail SMTP from Vercel: on Vercel (Production) set
+     `SMTP_MAIL`, `SMTP_PASSWORD` (Gmail App Password) and `LOCAL_API_KEY`;
+     on Render set `LOCAL_MAIL_URL=https://festify-lac.vercel.app/api/mail`
+     and the same `LOCAL_API_KEY`. `GET /api/mail/send` answers
+     `{"configured": true}` once Vercel has all three; it sends nothing.
    Transports are now tried in order (relay → Resend → Brevo → SMTP) until
    one accepts, so setting both is fine.
 2. **Schema.** Dump the live schema (`supabase db dump --schema-only`) and
