@@ -1,122 +1,98 @@
-/* components/primitives/Button.css */
+/* components/primitives/Button.css
+   Primary: violet fill, white label. Secondary: 1.5px outline in the
+   ground's rule colour. Ghost: no rule, a quiet fill on hover. Danger:
+   the strong red that carries white text. 52px tall by default, never
+   under 44. Colours come from the ground context in primitives.css, so
+   the same button reads on paper and on ink. */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-sm);
-  font-family: var(--font-ui);
+  gap: var(--space-md);
+  min-height: 52px;
+  padding: 10px 24px;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
   font-size: 16px;
-  font-weight: 600;
-  line-height: 24px;
-  cursor: pointer;
-  border: none;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
   text-decoration: none;
-  transition:
-    opacity var(--duration-fast) var(--ease-out),
-    transform var(--duration-fast) var(--ease-out),
-    background-color var(--duration-fast) var(--ease-out);
-  white-space: nowrap;
+  cursor: pointer;
   position: relative;
-  overflow: hidden;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
 }
+.btn:hover { opacity: 1; }
 
 /* ── Variants ── */
-/* Cream on the accent measured 3.13:1 on the most-used control in
-   the app. The accent is a bright fill; the legible label on it is a
-   dark one. */
 .btn--primary {
-  background-color: var(--color-accent);
-  color: var(--color-ink);
-  border: 2px solid var(--color-ink);
-  border-radius: var(--radius-none); /* squared — manga panel edge */
-  padding: 12px 24px;
-  height: 44px;
-  transition:
-    box-shadow var(--duration-normal) var(--ease-spring),
-    transform var(--duration-normal) var(--ease-spring);
+  background-color: var(--color-primary);
+  color: var(--text-on-ink);
 }
-.btn--primary:hover:not(:disabled) {
-  box-shadow: 4px 4px 0 var(--color-ink);
-  transform: translate(-2px, -2px);
-}
-.btn--primary:active:not(:disabled) {
-  box-shadow: none;
-  transform: translate(0, 0) scale(0.97);
-}
+.btn--primary:hover:not(:disabled) { background-color: var(--color-link-blue); }
 
 .btn--secondary {
-  background-color: var(--color-ink);
-  color: var(--color-canvas);
-  border-radius: var(--radius-none);
-  font-family: var(--font-mono);
-  font-size: var(--text-label-mono);
-  font-weight: 500;
-  letter-spacing: var(--ls-label-mono);
-  text-transform: uppercase;
-  padding: 10px 16px;
-  height: 40px;
+  background-color: transparent;
+  border-color: var(--ground-outline, var(--color-ink));
+  color: var(--ground-text, var(--color-ink));
+  font-weight: 600;
 }
-.btn--secondary:hover:not(:disabled) { opacity: 0.85; transform: scale(0.99); }
-.btn--secondary:active:not(:disabled) { transform: scale(0.97); }
+.btn--secondary:hover:not(:disabled) { background-color: var(--ground-sunk, var(--paper-sunk)); }
 
 .btn--ghost {
   background-color: transparent;
-  color: var(--color-ink);
-  border: var(--border-hairline-teal);
-  border-radius: var(--radius-none);
-  padding: 10px 16px;
-  height: 40px;
+  color: var(--ground-text, var(--color-ink));
+  font-weight: 600;
+  padding-left: 16px;
+  padding-right: 16px;
 }
-.btn--ghost:hover:not(:disabled) { background-color: var(--color-overlay-light); }
-.btn--ghost:active:not(:disabled) { transform: scale(0.98); }
+.btn--ghost:hover:not(:disabled) { background-color: var(--ground-sunk, var(--paper-sunk)); }
 
-/* Ghost on dark (teal) background */
+/* The outline button for an ink ground, whatever the context says. */
 .btn--ghost-canvas {
   background-color: transparent;
-  color: var(--color-canvas);
-  border: var(--border-hairline-canvas);
-  border-radius: var(--radius-none);
-  padding: 10px 16px;
-  height: 40px;
+  border-color: var(--ink-dash);
+  color: var(--text-on-ink);
+  font-weight: 600;
 }
-.btn--ghost-canvas:hover:not(:disabled) { background-color: rgba(251, 247, 240,0.1); }
+.btn--ghost-canvas:hover:not(:disabled) { background-color: var(--ink-raised); }
 
-/* White on --color-error (#FF3D5A) measured 3.46:1, under the 4.5:1
-   button text needs. The fill is darkened rather than the label
-   lightened, because there is nothing lighter than white; the hue is
-   unchanged so the variant still reads as the same red. */
+/* White on --color-error measured 3.46:1; the strong red carries it. */
 .btn--danger {
-  background-color: var(--color-error-strong, #C4132F);
-  color: #fff;
-  border-radius: var(--radius-none);
-  padding: 10px 16px;
-  height: 40px;
+  background-color: var(--color-error-strong);
+  color: var(--text-on-ink);
 }
-.btn--danger:hover:not(:disabled) { opacity: 0.88; }
+.btn--danger:hover:not(:disabled) { background-color: var(--chip-stop-fg); }
 
 /* ── Sizes ── */
-.btn--sm { padding: 6px 14px; height: 34px; font-size: 14px; }
-.btn--lg { padding: 14px 32px; height: 52px; font-size: 17px; }
+.btn--sm { min-height: 44px; padding: 8px 16px; font-size: 15px; border-radius: 10px; }
+.btn--lg { min-height: 56px; padding: 12px 28px; font-size: 17px; border-radius: 14px; }
 .btn--full { width: 100%; }
 
-/* ── States ── */
+/* ── States ──
+   Disabled is a flat sunk fill with the muted rung (the board's
+   "Sold out"), not a faded copy of the live button. */
 .btn:disabled,
 .btn--disabled {
-  opacity: 0.4;
+  background-color: var(--ground-sunk, var(--paper-sunk));
+  border-color: transparent;
+  color: var(--ground-text-3, var(--text-on-paper-3));
   cursor: not-allowed;
   pointer-events: none;
 }
-.btn:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
+
+.btn__icon { display: inline-flex; align-items: center; flex: none; }
 
 .btn__spinner {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border: 2px solid currentColor;
   border-top-color: transparent;
   border-radius: 50%;
-  animation: btn-spin 0.6s linear infinite;
+  animation: btn-spin 900ms linear infinite;
 }
 @keyframes btn-spin { to { transform: rotate(360deg); } }

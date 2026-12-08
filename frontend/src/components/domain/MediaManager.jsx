@@ -8,7 +8,6 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Button from '@/components/primitives/Button';
-import Badge from '@/components/primitives/Badge';
 import { eventsApi } from '@/lib/api/endpoints';
 import { apiError } from '@/lib/api/client';
 import { useToast } from '@/store/uiStore';
@@ -130,8 +129,8 @@ export default function MediaManager({ eventId }) {
   return (
     <section className="mm" aria-label="Event media">
       <div className="mm__head">
-        <h2 className="type-label-mono"><CameraIcon size={14} /> Photos and video</h2>
-        {items.length > 0 && <Badge variant="default">{items.length} uploaded</Badge>}
+        <h2 className="mm__title"><CameraIcon size={18} aria-hidden="true" /> Photos and video</h2>
+        {items.length > 0 && <span className="status-chip tnum">{items.length} uploaded</span>}
       </div>
 
       <div className="mm__placements" role="radiogroup" aria-label="Where should the upload go">
@@ -161,7 +160,7 @@ export default function MediaManager({ eventId }) {
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click(); } }}
         aria-label={`Upload to ${current?.label}`}
       >
-        <CameraIcon size={26} />
+        <CameraIcon size={26} aria-hidden="true" />
         <p className="mm__drop-title">Drop files here, or click to choose</p>
         <p className="mm__drop-sub">JPEG, PNG, WebP or AVIF, up to 8MB</p>
         <input
@@ -198,8 +197,8 @@ export default function MediaManager({ eventId }) {
           {queue.map((f, i) => (
             <li key={i} className={`mm__q mm__q--${f.status}`}>
               <span className="mm__q-name">{f.name}</span>
-              {f.status === 'done' && <CheckIcon size={14} />}
-              {f.status === 'failed' && <span className="mm__q-err"><AlertTriangleIcon size={13} /> {f.error}</span>}
+              {f.status === 'done' && <span className="mm__q-done"><CheckIcon size={14} aria-hidden="true" /> done</span>}
+              {f.status === 'failed' && <span className="mm__q-err"><AlertTriangleIcon size={13} aria-hidden="true" /> {f.error}</span>}
               {f.status === 'waiting' && <span className="mm__q-wait">queued</span>}
               {f.status === 'uploading' && <span className="mm__q-wait">uploading…</span>}
             </li>
@@ -252,7 +251,7 @@ export default function MediaManager({ eventId }) {
                   {PLACEMENTS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
                 </select>
                 <button type="button" onClick={() => remove.mutate(m.id)} aria-label="Remove this file" className="mm__tile-x">
-                  <XIcon size={13} />
+                  <XIcon size={14} aria-hidden="true" />
                 </button>
               </figcaption>
             </figure>

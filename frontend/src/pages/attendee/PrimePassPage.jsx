@@ -6,8 +6,7 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
-import { PageShell, TealBand, CanvasBand } from '@/components/layout';
+import { PageShell, TealBand } from '@/components/layout';
 import { PrimePassBadge } from '@/components/domain';
 import Button from '@/components/primitives/Button';
 import Badge from '@/components/primitives/Badge';
@@ -20,6 +19,14 @@ import { openCheckout } from '@/lib/payments/razorpay';
 import { CheckIcon, SparklesIcon, ZapIcon } from '@/components/icons/Icons';
 import { format } from 'date-fns';
 import '@/pages/pages.css';
+
+// "Sat 12 Dec", with the year only when it isn't this year.
+function dayLabel(v) {
+  const d = new Date(v);
+  return format(d, d.getFullYear() === new Date().getFullYear() ? 'EEE d MMM' : 'EEE d MMM yyyy');
+}
+
+const inr = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
 
 const PENDING_KEY = 'festify_pending_prime_pass';
 
@@ -78,13 +85,13 @@ export default function PrimePassPage() {
   if (!isAuthenticated) {
     return (
       <PageShell>
-        <CanvasBand>
+        <TealBand className="att-band att-band--body">
           <div className="empty-state">
-            <SparklesIcon size={56} />
-            <h2 className="empty-state__title">Sign in to get Prime</h2>
+            <span className="empty-state__icon prime-icon" aria-hidden="true"><SparklesIcon size={56} /></span>
+            <h1 className="empty-state__title">Sign in to get Prime</h1>
             <Button variant="primary" onClick={() => navigate('/login')}>Sign in</Button>
           </div>
-        </CanvasBand>
+        </TealBand>
       </PageShell>
     );
   }
@@ -97,9 +104,9 @@ export default function PrimePassPage() {
   if (mineQuery.isPending || plansQuery.isPending) {
     return (
       <PageShell>
-        <CanvasBand>
-          <div style={{ display: 'grid', placeItems: 'center', minHeight: 320 }}><Spinner size="lg" /></div>
-        </CanvasBand>
+        <TealBand className="att-band att-band--body">
+          <div className="att-loading"><Spinner size="lg" /></div>
+        </TealBand>
       </PageShell>
     );
   }
@@ -107,93 +114,82 @@ export default function PrimePassPage() {
   if (hasPass) {
     return (
       <PageShell>
-        <TealBand>
-          <motion.div
-            style={{ textAlign: 'center', maxWidth: 520, margin: '0 auto' }}
-            initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}
-          >
-            <motion.div
-              animate={{ scale: [1, 1.08, 1] }}
-              transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
-              style={{ display: 'inline-block', marginBottom: 'var(--space-lg)' }}
-            >
-              <SparklesIcon size={48} style={{ color: 'var(--color-accent)' }} />
-            </motion.div>
-            <h1 className="type-display-lg" style={{ color: 'var(--color-canvas)', marginBottom: 'var(--space-lg)' }}>
-              You have <span style={{ color: 'var(--color-accent)' }}>Prime Pass</span>
+        <TealBand variant="hero" className="att-band prime-hero">
+          <div className="prime-hero__inner">
+            <span className="prime-icon prime-hero__mark" aria-hidden="true">
+              <SparklesIcon size={48} />
+            </span>
+            <h1 className="att-title prime-hero__title">
+              You have <span className="prime-hero__accent">Prime Pass</span>
             </h1>
             <PrimePassBadge />
             {active?.expires_at && (
-              <p className="type-body-md" style={{ color: 'rgba(251,247,240,0.75)', marginTop: 'var(--space-lg)' }}>
-                {active.plan === 'annual' ? 'Annual' : 'Monthly'} plan · renews {format(new Date(active.expires_at), 'd MMM yyyy')}
+              <p className="prime-hero__sub">
+                {active.plan === 'annual' ? 'Annual' : 'Monthly'} plan · renews {dayLabel(active.expires_at)}
               </p>
             )}
-          </motion.div>
-        </TealBand>
-        <CanvasBand>
-          <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-xl)' }}>Your benefits</h2>
-          <div className="prime-benefits">
-            {benefits.map((b, i) => (
-              <motion.div
-                key={b} className="prime-benefit"
-                initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: i * 0.06, duration: 0.35 }}
-              >
-                <span style={{ color: 'var(--color-success)' }}><CheckIcon size={16} /></span>
-                <span className="type-body-md">{b}</span>
-              </motion.div>
-            ))}
           </div>
-        </CanvasBand>
+        </TealBand>
+        <TealBand className="att-band att-band--body">
+          <h2 className="label-tracked att-section-label">Your benefits</h2>
+          <ul className="prime-benefits">
+            {benefits.map((b) => (
+              <li key={b} className="prime-benefit">
+                <span className="prime-benefit__check" aria-hidden="true"><CheckIcon size={16} /></span>
+                <span>{b}</span>
+              </li>
+            ))}
+          </ul>
+        </TealBand>
       </PageShell>
     );
   }
 
   return (
     <PageShell>
-      <TealBand>
-        <motion.div
-          style={{ textAlign: 'center', maxWidth: 580, margin: '0 auto' }}
-          initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}
-        >
-          <h1 className="type-display-lg" style={{ color: 'var(--color-canvas)', marginBottom: 'var(--space-lg)' }}>
-            Festify <span style={{ color: 'var(--color-accent)' }}>Prime Pass</span>
+      <TealBand variant="hero" className="att-band prime-hero">
+        <div className="prime-hero__inner">
+          <h1 className="att-title prime-hero__title">
+            Festify <span className="prime-hero__accent">Prime Pass</span>
           </h1>
-          <p className="type-body-md" style={{ color: 'rgba(251,247,240,0.8)' }}>
+          <p className="prime-hero__sub">
             Buy before general sale, get a dedicated ticket pool, and wear the badge.
           </p>
-        </motion.div>
+        </div>
       </TealBand>
 
-      <CanvasBand>
+      <TealBand className="att-band att-band--body">
         <div className="prime-plans">
-          {plans.map((plan, i) => {
+          {plans.map((plan) => {
             const isAnnual = plan.plan === 'annual';
             const monthlyPlan = plans.find(p => p.plan === 'monthly');
             const saving = isAnnual && monthlyPlan
               ? Math.round(100 - (plan.amount / (monthlyPlan.amount * 12)) * 100)
               : 0;
             return (
-              <motion.div
+              <div
                 key={plan.plan}
-                className={`prime-plan ${isAnnual ? 'prime-plan--featured' : ''}`}
-                initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.1, duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-                whileHover={{ y: -4 }}
+                className={`stub on-paper prime-plan ${isAnnual ? 'prime-plan--featured' : ''}`}
               >
-                {isAnnual && saving > 0 && (
-                  <Badge variant="accent" className="prime-plan__flag">Save {saving}%</Badge>
-                )}
-                <p className="type-label-mono">{plan.label}</p>
-                <p className="prime-plan__price">
-                  ₹{plan.amount}
+                <div className="prime-plan__top">
+                  <p className="label-tracked prime-plan__label">{plan.label}</p>
+                  {isAnnual && saving > 0 && (
+                    <Badge variant="accent" className="prime-plan__flag">Save {saving}%</Badge>
+                  )}
+                </div>
+                <p className="prime-plan__price tnum">
+                  {inr(plan.amount)}
                   <span className="prime-plan__unit">/{isAnnual ? 'year' : 'month'}</span>
                 </p>
                 {isAnnual && monthlyPlan && (
                   <p className="prime-plan__sub">
-                    Works out to ₹{Math.round(plan.amount / 12)} a month
+                    Works out to {inr(Math.round(plan.amount / 12))} a month
                   </p>
                 )}
+                <span className="wallet-tear prime-plan__tear" aria-hidden="true">
+                  <span className="wallet-tear__notch wallet-tear__notch--left" />
+                  <span className="wallet-tear__notch wallet-tear__notch--right" />
+                </span>
                 <Button
                   variant={isAnnual ? 'primary' : 'secondary'}
                   fullWidth
@@ -201,29 +197,25 @@ export default function PrimePassPage() {
                   isDisabled={buy.isPending}
                   onClick={() => buy.mutate(plan.plan)}
                 >
-                  <ZapIcon size={15} filled /> Get {plan.label}
+                  <ZapIcon size={16} filled aria-hidden="true" /> Get {plan.label}
                 </Button>
-              </motion.div>
+              </div>
             );
           })}
         </div>
 
-        <h2 className="type-label-mono" style={{ margin: 'var(--space-3xl) 0 var(--space-xl)', textAlign: 'center' }}>
+        <h2 className="label-tracked att-section-label prime-benefits__title">
           What you get
         </h2>
-        <div className="prime-benefits prime-benefits--centered">
-          {benefits.map((b, i) => (
-            <motion.div
-              key={b} className="prime-benefit"
-              initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 + i * 0.05, duration: 0.35 }}
-            >
-              <span style={{ color: 'var(--color-success)' }}><CheckIcon size={16} /></span>
-              <span className="type-body-md">{b}</span>
-            </motion.div>
+        <ul className="prime-benefits prime-benefits--centered">
+          {benefits.map((b) => (
+            <li key={b} className="prime-benefit">
+              <span className="prime-benefit__check" aria-hidden="true"><CheckIcon size={16} /></span>
+              <span>{b}</span>
+            </li>
           ))}
-        </div>
-      </CanvasBand>
+        </ul>
+      </TealBand>
     </PageShell>
   );
 }

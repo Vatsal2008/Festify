@@ -1,79 +1,186 @@
-/* Modal.css */
+/* Modal.css
+   A paper sheet, with no entrance animation. On phones it is a bottom
+   sheet with a handle and 24px top corners; from 768px it is a centred
+   dialog. tone="ink" gives the night sheet. */
 .modal-overlay {
-  position: fixed; inset: 0; z-index: var(--z-modal);
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-xl);
   background: var(--color-overlay);
-  display: flex; align-items: center; justify-content: center;
-  padding: var(--space-lg);
-  animation: overlay-in var(--duration-normal) var(--ease-out);
 }
-@keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
 
 .modal-panel {
-  background: var(--color-canvas); color: var(--color-ink);
-  border: 2px solid var(--color-ink); border-radius: var(--radius-lg);
-  box-shadow: 6px 6px 0 var(--color-accent);
-  width: 100%; display: flex; flex-direction: column; max-height: 90vh;
-  animation: panel-in var(--duration-slow) var(--ease-spring);
+  position: relative;
+  width: 100%;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  border-radius: var(--radius-2xl);
+  box-shadow: 0 24px 64px rgba(11, 7, 20, .45);
 }
-@keyframes panel-in { from { opacity: 0; transform: translateY(20px) scale(0.96); } to { opacity: 1; transform: none; } }
+.modal-panel--ink {
+  background: var(--color-ink);
+  color: var(--text-on-ink);
+  box-shadow: 0 0 0 1px var(--ink-line), 0 24px 64px rgba(0, 0, 0, .5);
+}
 
 .modal-panel--sm  { max-width: 400px; }
 .modal-panel--md  { max-width: 560px; }
 .modal-panel--lg  { max-width: 760px; }
 .modal-panel--xl  { max-width: 960px; }
+.modal-panel--sheet { max-width: 560px; }
 .modal-panel--fullscreen { max-width: 100%; max-height: 100vh; height: 100%; border-radius: 0; }
 
+/* The handle says "sheet"; it is drawn on phones only. */
+.modal-handle { display: none; }
+
+@media (max-width: 767px) {
+  .modal-overlay:has(.modal-panel:not(.modal-panel--fullscreen)) { align-items: flex-end; padding: 0; }
+  .modal-panel:not(.modal-panel--fullscreen) {
+    max-width: 100%;
+    max-height: 92vh;
+    border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+    box-shadow: 0 -1px 0 var(--ground-line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .modal-panel:not(.modal-panel--fullscreen) .modal-handle {
+    display: block;
+    flex-shrink: 0;
+    align-self: center;
+    width: 44px;
+    height: 5px;
+    margin-top: 10px;
+    border-radius: 3px;
+    background: var(--ground-dash);
+  }
+}
+
 .modal-header {
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-lg);
   padding: var(--space-xl) var(--space-xl) 0;
   flex-shrink: 0;
 }
-.modal-title { font-family: var(--font-display); font-size: var(--text-display-md); font-weight: 700; }
-.modal-close {
-  width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;
-  background: none; border: var(--border-hairline-teal); border-radius: var(--radius-sm);
-  color: var(--color-ink); cursor: pointer; font-size: 18px; flex-shrink: 0; margin-left: auto;
-  transition: background var(--duration-fast);
+.modal-title {
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 800;
+  line-height: .95;
+  letter-spacing: -.03em;
+  padding-top: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.modal-close:hover { background: var(--color-surface-cool); }
-.modal-close:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.modal-close {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ground-sunk);
+  color: var(--ground-text);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+.modal-close:hover { background: var(--ground-sunk-2); }
 
 .modal-body { padding: var(--space-xl); overflow-y: auto; flex: 1; }
 .modal-footer {
-  padding: var(--space-lg) var(--space-xl);
-  border-top: var(--border-hairline);
-  display: flex; gap: var(--space-md); justify-content: flex-end;
   flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-md);
+  padding: var(--space-lg) var(--space-xl);
+  border-top: 1px solid var(--ground-line);
 }
 
-/* Toast */
+@media (max-width: 767px) {
+  .modal-header { padding: var(--space-lg) var(--space-lg) 0; }
+  .modal-title { font-size: 28px; }
+  .modal-body { padding: var(--space-lg); }
+  .modal-footer { padding: var(--space-lg); }
+  .modal-footer > * { flex: 1 1 auto; }
+}
+
+/* =========================================================
+   Toast: a paper slip with a status block and a word.
+   ========================================================= */
 .toast-container {
-  position: fixed; top: var(--space-xl); right: var(--space-xl);
-  z-index: var(--z-toast); display: flex; flex-direction: column; gap: var(--space-md);
-  pointer-events: none; max-width: 380px; width: 100%;
+  position: fixed;
+  top: var(--space-xl);
+  right: var(--space-xl);
+  z-index: var(--z-toast);
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  pointer-events: none;
 }
 @media (max-width: 768px) {
-  .toast-container { left: var(--space-lg); right: var(--space-lg); top: var(--space-lg); max-width: none; }
+  .toast-container { top: var(--space-md); left: var(--space-md); right: var(--space-md); width: auto; max-width: none; }
 }
 .toast {
-  pointer-events: all; background: var(--color-canvas); border: 2px solid var(--color-ink);
-  border-left: 5px solid; border-radius: var(--radius-md);
-  box-shadow: 3px 3px 0 var(--color-ink);
-  padding: var(--space-lg); display: flex; align-items: flex-start; gap: var(--space-md);
-  animation: toast-in var(--duration-slow) var(--ease-spring);
+  pointer-events: all;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 4px 12px 12px;
+  border-radius: 14px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  box-shadow: 0 0 0 1px var(--paper-line), 0 12px 32px rgba(11, 7, 20, .35);
 }
-@keyframes toast-in { from { opacity: 0; transform: translateX(100%); } to { opacity: 1; transform: none; } }
-.toast--success { border-left-color: var(--color-success); }
-.toast--error   { border-left-color: var(--color-error); }
-.toast--warning { border-left-color: var(--color-warning); }
-.toast--info    { border-left-color: var(--color-info); }
-.toast__icon { font-size: 18px; flex-shrink: 0; line-height: 1; margin-top: 2px; }
-.toast--success .toast__icon { color: var(--color-success-text); }
-.toast--error   .toast__icon { color: var(--color-error); }
-.toast--warning .toast__icon { color: var(--color-warning-text); }
-.toast--info    .toast__icon { color: var(--color-info); }
-.toast__message { font-family: var(--font-body); font-size: var(--text-body-sm); color: var(--color-ink); flex: 1; line-height: var(--lh-body-sm); }
-/* 0.5 alpha measured 3.48:1 on the toast ground. */
-.toast__close { background: none; border: none; cursor: pointer; color: rgba(22, 16, 31,0.68); font-size: 16px; padding: 0; flex-shrink: 0; }
-.toast__close:hover { color: var(--color-ink); }
+.toast__icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.toast--success .toast__icon { background: var(--color-success); color: var(--color-ink); }
+.toast--error   .toast__icon { background: var(--color-error-strong); color: var(--text-on-ink); }
+.toast--warning .toast__icon { background: var(--color-flare); color: var(--color-ink); }
+.toast--info    .toast__icon { background: var(--color-primary); color: var(--text-on-ink); }
+.toast__message {
+  flex: 1;
+  align-self: center;
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--color-ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.toast__close {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  margin: -8px 0 -8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-on-paper-2);
+  cursor: pointer;
+}
+.toast__close:hover { background: var(--paper-sunk); color: var(--color-ink); }

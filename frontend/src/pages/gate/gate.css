@@ -1,0 +1,383 @@
+/* pages/gate/gate.css — the gate scanner. Staff phone, one hand, read
+   from a metre away: ink-deep ground, big targets, and a result panel
+   per verdict that differs in lightness, word, icon and sound.
+   Phone first; from 900px the result sits beside the camera. */
+
+.gate {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--color-ink-deep);
+  color: var(--text-on-ink);
+  padding: var(--space-lg) max(var(--space-lg), calc((100% - 1040px) / 2)) var(--space-4xl);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr); /* never wider than the phone */
+  gap: var(--space-lg);
+  align-content: start;
+  font-family: var(--font-body);
+}
+
+/* ── Before scanning: loading, no link, dead link, no ticket list ── */
+.gate--state {
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  gap: var(--space-lg);
+  background:
+    radial-gradient(90% 50% at 50% 20%, rgba(108, 77, 255, .3), rgba(108, 77, 255, 0) 70%),
+    var(--color-ink-deep);
+}
+.gate--state h1 {
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: -.035em;
+  line-height: .92;
+  max-width: 14ch;
+}
+.gate--state p { color: var(--text-on-ink-2); font-size: 16px; line-height: 1.55; max-width: 36ch; }
+.gate-state__mark {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: var(--ink-raised);
+  color: var(--text-on-ink);
+}
+.gate-state__mark--stop { background: var(--gate-blocked); }
+
+/* ── Header ── */
+.gate-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-md) var(--space-lg);
+}
+.gate-bar__title { display: grid; gap: var(--space-xs); min-width: 0; }
+.gate-eyebrow { color: var(--text-on-ink-2); }
+.gate-bar h1 {
+  font-family: var(--font-display);
+  font-size: clamp(26px, 7vw, 40px);
+  font-weight: 800;
+  letter-spacing: -.03em;
+  line-height: .95;
+  overflow-wrap: anywhere;
+}
+.gate-bar__status { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+
+.gate-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid transparent;
+  background: var(--ink-raised);
+  color: var(--text-on-ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+.gate-chip--ok, .gate-chip--warn { color: var(--text-on-ink); }
+.gate-chip--ok::before, .gate-chip--warn::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gate-admitted);
+}
+.gate-chip--warn { border-style: dashed; border-color: var(--color-flare); background: transparent; }
+.gate-chip--warn::before { background: var(--color-flare); }
+
+/* ── Counts: checked in, and scans waiting to sync ── */
+.gate-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+.gate-metric {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid transparent;
+  background: var(--color-ink);
+}
+/* Before the first counts arrive only the sync tile shows: let it fill the row. */
+.gate-metric:only-child { grid-column: 1 / -1; }
+.gate-metric--waiting { border: 1.5px dashed var(--color-flare); }
+.gate-metric__value { font-size: 26px; font-weight: 700; line-height: 1.2; }
+.gate-metric__label { font-size: 13px; color: var(--text-on-ink-2); }
+.gate-metric__note { font-size: 13px; font-weight: 600; color: var(--color-flare); }
+
+/* ── Notes ── */
+.gate-note {
+  border-radius: var(--radius-md);
+  padding: var(--space-md) var(--space-lg);
+  display: grid;
+  gap: var(--space-md);
+  font-size: var(--text-body-sm);
+  line-height: 1.5;
+  background: var(--color-ink);
+  border: 1.5px solid var(--ink-line);
+}
+.gate-note--warn { border-color: var(--color-flare); }
+.gate-note--bad { border-color: var(--color-error); }
+
+.gate-closed { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+.gate-closed > .btn { grid-column: 1 / -1; }
+.gate-closed__icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: var(--gate-blocked);
+  color: var(--text-on-ink);
+}
+
+/* ── Day picker ── */
+.gate-days {
+  border: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  align-items: center;
+}
+.gate-days legend { float: left; line-height: 52px; margin-right: var(--space-sm); color: var(--text-on-ink-2); }
+.gate-day {
+  position: relative;
+  min-width: 52px;
+  min-height: 52px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--ink-dash);
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.gate-day input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.gate-day:hover { background: var(--ink-raised); }
+.gate-day--on, .gate-day--on:hover { background: var(--text-on-ink); border-color: var(--text-on-ink); color: var(--color-ink); }
+.gate-day:focus-within { outline: var(--focus-ring); outline-offset: 2px; }
+
+/* ── Stage: result panel + camera ── */
+.gate-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); }
+.gate-stage__scan { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); align-content: start; }
+
+/* The verdict: the one thing the operator must see from arm's length.
+   Same size idle or not, so the camera below never jumps. */
+.gate-verdict {
+  min-height: 300px;
+  border-radius: 28px;
+  padding: 22px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-base);
+  text-align: center;
+  color: var(--text-on-ink);
+}
+.gate-verdict__disc {
+  margin-top: auto;
+  width: 112px;
+  height: 112px;
+  flex: none;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+}
+.gate-verdict__word {
+  font-family: var(--font-display);
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: -.035em;
+  line-height: .9;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.gate-verdict__line { font-size: 17px; font-weight: 600; line-height: 1.4; max-width: 30ch; }
+.gate-verdict__line:last-child { margin-bottom: auto; }
+.gate-verdict__foot {
+  margin-top: auto;
+  align-self: stretch;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.gate-verdict--idle { background: var(--color-ink); border: 1.5px dashed var(--ink-dash); }
+.gate-verdict--idle .gate-verdict__disc { background: var(--ink-raised); }
+.gate-verdict--idle .gate-verdict__line { color: var(--text-on-ink-2); }
+
+.gate-verdict--busy { background: var(--ink-raised); }
+.gate-verdict--busy .gate-verdict__disc { background: var(--color-ink-deep); }
+.gate-verdict--busy .gate-verdict__line { color: var(--text-on-ink-2); }
+
+/* Ink text, ink disc, ink foot */
+.gate-verdict--admitted,
+.gate-verdict--repeat,
+.gate-verdict--unchecked { color: var(--color-ink); }
+.gate-verdict--admitted .gate-verdict__disc,
+.gate-verdict--repeat .gate-verdict__disc,
+.gate-verdict--unchecked .gate-verdict__disc,
+.gate-verdict--admitted .gate-verdict__foot,
+.gate-verdict--repeat .gate-verdict__foot,
+.gate-verdict--unchecked .gate-verdict__foot { background: var(--color-ink); color: var(--text-on-ink); }
+
+.gate-verdict--admitted { background: var(--gate-admitted); }
+.gate-verdict--admitted .gate-verdict__disc { color: var(--gate-admitted); }
+
+.gate-verdict--repeat {
+  background-color: var(--gate-repeat);
+  background-image: repeating-linear-gradient(135deg, rgba(22, 16, 31, .12) 0 14px, rgba(22, 16, 31, 0) 14px 28px);
+}
+.gate-verdict--repeat .gate-verdict__disc { color: var(--gate-repeat); }
+
+.gate-verdict--unchecked { background: var(--gate-unchecked); border: 4px dashed var(--color-ink); }
+.gate-verdict--unchecked .gate-verdict__disc { color: var(--gate-unchecked); }
+
+/* White text, white disc, white foot */
+.gate-verdict--blocked .gate-verdict__disc,
+.gate-verdict--invalid .gate-verdict__disc,
+.gate-verdict--blocked .gate-verdict__foot,
+.gate-verdict--invalid .gate-verdict__foot { background: var(--text-on-ink); color: var(--color-ink); }
+
+.gate-verdict--blocked { background: var(--gate-blocked); }
+.gate-verdict--blocked .gate-verdict__disc { color: var(--gate-blocked); }
+
+.gate-verdict--invalid { background: var(--gate-invalid); border: 4px solid var(--text-on-ink); }
+.gate-verdict--invalid .gate-verdict__disc { color: var(--gate-invalid); }
+
+/* ── Camera ── */
+.gate-cam { display: grid; gap: var(--space-md); }
+.gate-cam__view {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  max-height: 60vh;
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--ink-raised);
+  display: grid;
+  place-items: center;
+}
+.gate-cam__view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.gate-cam__view:not(.gate-cam__view--on) video { display: none; }
+.gate-cam__label {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-ink-deep);
+  color: var(--text-on-ink-2);
+}
+.gate-cam__idle {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-md);
+  color: var(--text-on-ink-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+.gate-cam__frame { position: absolute; inset: 20% 18%; }
+.gate-cam__corner {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border: 0 solid var(--text-on-ink);
+}
+.gate-cam__corner--tl { left: 0; top: 0; border-left-width: 5px; border-top-width: 5px; border-top-left-radius: 10px; }
+.gate-cam__corner--tr { right: 0; top: 0; border-right-width: 5px; border-top-width: 5px; border-top-right-radius: 10px; }
+.gate-cam__corner--bl { left: 0; bottom: 0; border-left-width: 5px; border-bottom-width: 5px; border-bottom-left-radius: 10px; }
+.gate-cam__corner--br { right: 0; bottom: 0; border-right-width: 5px; border-bottom-width: 5px; border-bottom-right-radius: 10px; }
+/* The scanner sweep: a working signal that the camera is reading. */
+.gate-cam__sweep {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-primary);
+  box-shadow: 0 0 12px var(--color-primary);
+  animation: scanner-sweep 2400ms var(--ease-pulse) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gate-cam__sweep { top: 48%; }
+}
+
+/* Big one-handed buttons (the Button primitive, taller). */
+.gate .gate-btn--big { min-height: 64px; border-radius: 16px; font-size: 17px; }
+
+/* ── Type a code ── */
+.gate-manual { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
+.gate-manual label { color: var(--text-on-ink-2); }
+.gate-manual__row { display: flex; gap: var(--space-base); }
+.gate-manual__input {
+  flex: 1;
+  min-width: 0;
+  min-height: 64px;
+  border-radius: 14px;
+  border: 1.5px solid var(--ink-dash);
+  background: var(--color-ink);
+  color: var(--text-on-ink);
+  padding: 0 var(--space-lg);
+  font-size: 20px; /* also stops iOS zooming in */
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+.gate-manual__input:focus-visible { border: 2px solid var(--color-primary); }
+.gate-manual__input:disabled { border-color: var(--ink-line); color: var(--text-on-ink-3); cursor: not-allowed; }
+
+.gate-signal { display: flex; align-items: center; gap: var(--space-md); font-size: 13px; color: var(--text-on-ink-2); }
+.gate-signal svg { flex: none; }
+
+/* ── Lists: needs attention, recent ── */
+.gate-panel h2 { color: var(--text-on-ink-2); margin-bottom: var(--space-md); }
+.gate-panel ul { list-style: none; display: grid; gap: var(--space-md); }
+.gate-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-base);
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-ink);
+  font-size: var(--text-body-sm);
+  line-height: 1.45;
+}
+.gate-row__mark {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  border: 1.5px solid transparent;
+}
+.gate-row__text { flex: 1; min-width: 0; }
+.gate-row__sub { color: var(--text-on-ink-2); }
+.gate-row__time { flex: none; font-size: 13px; color: var(--text-on-ink-2); white-space: nowrap; }
+.gate-row--admitted .gate-row__mark { background: var(--gate-admitted); color: var(--color-ink); }
+.gate-row--repeat .gate-row__mark { background: var(--gate-repeat); color: var(--color-ink); }
+.gate-row--blocked .gate-row__mark { background: var(--gate-blocked); color: var(--text-on-ink); }
+.gate-row--invalid .gate-row__mark { background: var(--gate-invalid); border-color: var(--text-on-ink); color: var(--text-on-ink); }
+.gate-row--unchecked .gate-row__mark { background: var(--gate-unchecked); border: 1.5px dashed var(--color-ink); color: var(--color-ink); }
+
+/* ── Footer ── */
+.gate-foot { display: grid; gap: var(--space-md); padding-top: var(--space-lg); border-top: var(--border-hairline-ink); }
+.gate-foot__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+.gate-foot__forget { text-decoration: underline; text-underline-offset: 3px; }
+.gate-foot__meta { font-size: 13px; color: var(--text-on-ink-3); overflow-wrap: anywhere; }
+
+@media (min-width: 900px) {
+  .gate-stage { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
+  .gate-verdict { min-height: 420px; }
+  .gate-verdict__disc { width: 140px; height: 140px; }
+  .gate-verdict__word { font-size: 56px; }
+  .gate-foot__actions { grid-template-columns: repeat(4, auto); justify-content: start; }
+}

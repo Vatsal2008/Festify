@@ -36,7 +36,9 @@ NGROK = Path(
     or r"C:\Users\TestAri\AppData\Local\Microsoft\WinGet\Packages"
       r"\Ngrok.Ngrok_Microsoft.Winget.Source_8wekyb3d8bbwe\ngrok.exe"
 )
-TUNNEL_URL = os.environ.get("NGROK_URL", "https://envy-twilight-happiest.ngrok-free.dev")
+# Your reserved ngrok domain, from the environment. Without one ngrok
+# assigns a random URL, which works but changes on every start.
+TUNNEL_URL = os.environ.get("NGROK_URL", "")
 
 PROD_BACKEND = "https://festify-9z0h.onrender.com"
 
@@ -60,7 +62,7 @@ SERVICES = {
     "tunnel": {
         "label": "ngrok tunnel",
         "detail": f"Public HTTPS -> localhost:8000",
-        "cmd": [str(NGROK), "http", "8000", "--url", TUNNEL_URL, "--log=stdout"],
+        "cmd": [str(NGROK), "http", "8000", *(["--url", TUNNEL_URL] if TUNNEL_URL else []), "--log=stdout"],
         "cwd": ROOT,
         "port": 4040,
         "open": "http://127.0.0.1:4040",

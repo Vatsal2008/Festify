@@ -51,15 +51,34 @@ class Settings(BaseSettings):
     # Self-hosted relay: a mail API running on a developer machine and
     # published over an HTTPS tunnel. Render blocks outbound SMTP but not
     # port 443, so this reaches Gmail by proxy through that machine.
-    # Preferred over the other transports when set, because it is the one
-    # deliberately configured for this deployment.
+    # Tried first when set; if it is down, sends fail over to the next
+    # configured transport. No default: a personal tunnel URL does not
+    # belong in source, and /health/config never reveals this value.
     local_api_key: str = ""
-    local_mail_url: str = "https://envy-twilight-happiest.ngrok-free.dev/mail"
+    local_mail_url: str = ""
 
     # The From address for HTTP providers. Falls back to SMTP_MAIL so a
     # deployment that already has that set does not need a second var.
     email_from: str = ""
     email_from_name: str = "Festify"
+
+    # Shared secret the scheduler sends as X-Cron-Secret to /internal/jobs/*.
+    # Empty disables those endpoints for the scheduler (super admins can
+    # still run them).
+    cron_secret: str = ""
+    # Days an expired event's personal data is kept before the purge may
+    # remove it. The purge only deletes when called with execute=true.
+    retention_days: int = 30
+
+    # Ed25519 key that signs ticket QR payloads (base64url 32-byte seed)
+    # and its id. Generate with scripts/gen_qr_key.py. Unset: QRs stay the
+    # legacy plain code, verified online.
+    qr_signing_private_key: str = ""
+    qr_signing_key_id: str = ""
+    # Retired keys that must still verify: "kid:base64urlpub,kid2:...".
+    qr_verify_public_keys: str = ""
+    # Gate scanner tokens expire this long after the event ends.
+    gate_token_grace_hours: int = 6
 
 
 settings = Settings()

@@ -1,0 +1,246 @@
+/* pages/styles/auth.css — Sign-in and onboarding
+   Night sheets (SignIn board): an ink-deep page, one ink sheet per
+   step with a tracked step label, a Bricolage title and the actions
+   pinned to the foot. The page carries .on-ink, so fields and
+   secondary buttons take their ink colours from primitives.css. */
+
+.auth-night {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-xl) 12px;
+  background: var(--color-ink-deep);
+  color: var(--text-on-ink);
+}
+
+.auth-night__layout {
+  width: 100%;
+  max-width: 440px;
+  display: grid;
+  gap: var(--space-2xl);
+}
+
+/* ── Sheet ── */
+.auth-sheet {
+  width: 100%;
+  max-width: 440px;
+  min-height: min(700px, calc(100dvh - 48px));
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 28px 20px;
+  border: 1px solid var(--ink-raised);
+  border-radius: var(--radius-2xl);
+  background: var(--color-ink);
+  color: var(--text-on-ink);
+}
+/* Done: the stage light over the sheet. */
+.auth-sheet--done {
+  gap: var(--space-lg);
+  background:
+    radial-gradient(90% 50% at 50% 20%, rgba(108, 77, 255, .3), rgba(108, 77, 255, 0) 70%),
+    var(--color-ink);
+}
+
+.auth-sheet__step {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-on-ink-2);
+}
+.auth-sheet__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(36px, 11vw, 44px);
+  font-weight: 800;
+  line-height: .88;
+  letter-spacing: -.045em;
+  color: var(--text-on-ink);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.auth-sheet__title--xl {
+  font-size: clamp(44px, 14vw, 56px);
+  line-height: .86;
+}
+.auth-sheet__text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--text-on-ink);
+}
+.auth-sheet__text--2 { color: var(--text-on-ink-2); }
+.auth-sheet__text strong {
+  font-weight: 700;
+  color: var(--text-on-ink);
+  overflow-wrap: anywhere;
+}
+.auth-sheet__level { text-transform: capitalize; }
+
+.auth-sheet__actions {
+  margin-top: auto;
+  padding-top: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-base);
+}
+.auth-sheet .btn { border-radius: 14px; }
+.auth-sheet__fine {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-on-ink-3);
+  text-align: center;
+}
+
+/* ── Google: its own button, framed as the white Continue button ── */
+/* Wraps so the loading spinner drops under Google's 320px button on a
+   phone instead of pushing it past the clipped edge. */
+.auth-google-slot {
+  min-height: 56px;
+  max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-md) var(--space-lg);
+  padding: 6px 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--paper-raised);
+}
+.auth-google-slot .spinner {
+  border-color: var(--paper-line);
+  border-top-color: var(--color-primary);
+}
+
+/* ── Text button on ink (Resend, Browse as guest) ── */
+.auth-linkbtn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-link-on-ink);
+  cursor: pointer;
+}
+.auth-linkbtn:hover:not(:disabled) { text-decoration: underline; }
+.auth-linkbtn:disabled { color: var(--text-on-ink-3); cursor: not-allowed; }
+.auth-linkbtn--center { align-self: center; }
+
+/* ── Problems: a pale slip, wait or stop, always worded ── */
+.auth-problem {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.auth-problem--wait { background: var(--chip-wait-bg); color: var(--chip-wait-fg); }
+.auth-problem--stop { background: var(--chip-stop-bg); color: var(--chip-stop-fg); }
+.auth-problem__title { display: block; font-weight: 700; }
+.auth-problem code { font-family: var(--font-mono); font-size: 13px; }
+
+/* ── Terms ── */
+.auth-tos {
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: var(--space-lg);
+  border: 1px solid var(--ink-raised);
+  border-radius: 14px;
+  background: var(--color-ink-deep);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-on-ink-2);
+}
+.auth-tos strong { color: var(--text-on-ink); }
+
+/* ── Code: one real input over six Space Mono boxes ── */
+.otp-boxes { position: relative; }
+.otp-boxes__row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+.otp-boxes__box {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--ink-dash);
+  border-radius: 10px;
+  background: var(--color-ink-deep);
+  color: var(--text-on-ink);
+  font-size: 22px;
+  font-weight: 700;
+}
+.otp-boxes:focus-within .otp-boxes__box--next {
+  border: 2px solid var(--color-primary);
+}
+.otp-boxes__input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px;
+  text-align: center;
+}
+.otp-boxes__input::placeholder { color: transparent; }
+.otp-boxes__input::selection { background: transparent; }
+.otp-boxes__input:-webkit-autofill { -webkit-text-fill-color: transparent; }
+
+/* ── Brand line beside the sign-in sheet ── */
+.auth-night__brand {
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+.auth-night__brand-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 800;
+  line-height: .9;
+  letter-spacing: -.04em;
+  color: var(--text-on-ink);
+}
+.auth-night__brand-text {
+  margin: 0;
+  max-width: 38ch;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--text-on-ink-2);
+}
+
+@media (min-width: 960px) {
+  .auth-night { padding: var(--space-3xl) var(--space-2xl); }
+  .auth-night__layout {
+    max-width: 1000px;
+    grid-template-columns: minmax(0, 440px) minmax(0, 440px);
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-4xl);
+  }
+  .auth-night__brand-title { font-size: 56px; line-height: .86; letter-spacing: -.045em; }
+}

@@ -17,10 +17,16 @@ from datetime import datetime, timedelta, timezone
 import jwt
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
-from app.authz import require_super_admin
-from app.core import redis_client
+from app.authz import (
+    bootstrap_super_admin_emails,
+    has_super_admin_session,
+    session_key,
+    super_admin,
+)
+from app.core import otp, ratelimit, redis_client
 from app.core.config import settings
-from app.core.email_client import send_email
+from app.core.email_client import EmailError, mask_email, send_email
+from app.core.email_client import http_error as email_http_error
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 
@@ -29,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 OTP_TTL = 600           # 10 minutes
 SESSION_HOURS = 8
-MAX_ATTEMPTS = 5        # per code, before it is burned
+RESEND_COOLDOWN = 30    # the UI's resend countdown; the rate limit is the real cap
 REQUEST_WINDOW = 600    # 10 minutes
 # Generous enough to survive a few genuine failures -- a slow cold start
 # or a relay hiccup makes people retry, and locking them out for that is
@@ -37,16 +43,12 @@ REQUEST_WINDOW = 600    # 10 minutes
 MAX_REQUESTS = 10       # per email per window
 
 
-def _bootstrap_emails() -> set[str]:
-    return {e.strip().lower() for e in (settings.super_admin_emails or "").split(",") if e.strip()}
-
-
 def is_approved_email(supabase, email: str) -> bool:
     """Whether this address may hold a super admin session."""
     email = (email or "").strip().lower()
     if not email:
         return False
-    if email in _bootstrap_emails():
+    if email in bootstrap_super_admin_emails():
         return True
     rows = (
         supabase.table("super_admins")
@@ -76,36 +78,41 @@ def _find_or_create_user(supabase, email: str) -> dict:
     return created.data[0]
 
 
+# Set when every transport failed on a real send. While it is set, the
+# request endpoint answers 503 for *every* address, approved or not, so
+# an outage cannot be used to tell approved addresses from the rest
+# (approved ones would fail, unapproved ones would "succeed").
+EMAIL_DEGRADED_KEY = "email_degraded"
+EMAIL_DEGRADED_TTL = 90
+
+
 @router.post("/request-code")
-def request_code(body: dict = Body(...), request: Request = None):
+def request_code(request: Request, body: dict = Body(...)):
     email = (body.get("email") or "").strip().lower()
     if "@" not in email:
         raise HTTPException(status_code=422, detail="Enter a valid email address.")
 
-    # Rate limit per address, so this endpoint cannot be used to hammer
-    # an approved admin's inbox or to probe addresses in bulk.
-    rate_key = f"sa_login_rate:{email}"
-    attempts = int(redis_client.get(rate_key) or 0)
-    if attempts >= MAX_REQUESTS:
-        # Say how long. A bare "try again later" after a failure the
-        # person did not cause reads as the login being broken, and they
-        # retry -- which is exactly what got them limited.
-        raise HTTPException(
-            status_code=429,
-            detail=(
-                f"Too many code requests for this address. "
-                f"Try again in about {REQUEST_WINDOW // 60} minutes."
-            ),
-        )
-    redis_client.set_with_ttl(rate_key, str(attempts + 1), REQUEST_WINDOW)
+    # Per address, so this endpoint cannot hammer an admin's inbox; per
+    # IP, so it cannot be used to probe addresses in bulk.
+    ratelimit.enforce(
+        f"sa_login_ip:{ratelimit.client_ip(request)}", 30, REQUEST_WINDOW,
+        "Too many sign-in attempts from this network. Wait a few minutes and try again.",
+    )
+    ratelimit.enforce(
+        f"sa_login_rate:{email}", MAX_REQUESTS, REQUEST_WINDOW,
+        "Too many code requests for this address. Wait a few minutes and try again.",
+    )
+
+    if redis_client.get(EMAIL_DEGRADED_KEY):
+        raise email_http_error(EmailError("degraded"))
 
     supabase = get_supabase()
     approved = is_approved_email(supabase, email)
 
     if approved:
-        code = f"{secrets.randbelow(1_000_000):06d}"
+        code = otp.new_code()
         try:
-            send_email(
+            transport = send_email(
                 to=email,
                 subject="Festify admin sign-in code",
                 body=(
@@ -115,58 +122,51 @@ def request_code(body: dict = Body(...), request: Request = None):
                     "the code is useless without access to this inbox."
                 ),
             )
-        except Exception as e:
-            logger.exception("Could not send super admin login code to %s", email)
-            raise HTTPException(status_code=502, detail=str(e))
+        except EmailError as e:
+            redis_client.set_with_ttl(EMAIL_DEGRADED_KEY, "1", EMAIL_DEGRADED_TTL)
+            raise email_http_error(e)
 
         # Stored only after the send succeeds: a code that never arrived
         # must not sit here waiting to be accepted.
-        redis_client.set_with_ttl(f"sa_login:{email}", f"{code}:0", OTP_TTL)
+        otp.store(f"sa_login:{email}", code, OTP_TTL)
+        logger.info("Super admin code sent to %s via %s", mask_email(email), transport)
     else:
         # Deliberately indistinguishable from success. Saying "not an
         # admin" would turn this form into a way to discover exactly
         # which addresses hold the highest privilege on the platform.
-        logger.warning("Super admin code requested for unapproved address %s", email)
+        logger.warning("Super admin code requested for unapproved address %s", mask_email(email))
 
     return {
         "message": "If that address is approved, a sign-in code is on its way.",
         "expires_in_seconds": OTP_TTL,
+        "resend_after_seconds": RESEND_COOLDOWN,
     }
 
 
 @router.post("/verify-code")
-def verify_code(body: dict = Body(...)):
+def verify_code(request: Request, body: dict = Body(...)):
     email = (body.get("email") or "").strip().lower()
     code = (body.get("code") or "").strip()
     if not email or not code:
         raise HTTPException(status_code=422, detail="Email and code are both required.")
 
-    stored = redis_client.get(f"sa_login:{email}")
-    if not stored:
-        raise HTTPException(status_code=400, detail="No code pending, or it has expired. Request a new one.")
+    # Per-code attempts are limited by otp.verify; this stops one caller
+    # spreading guesses across many pending codes.
+    ratelimit.enforce(
+        f"sa_verify_ip:{ratelimit.client_ip(request)}", 30, REQUEST_WINDOW,
+        "Too many attempts from this network. Wait a few minutes and try again.",
+    )
 
-    expected, attempts = stored.rsplit(":", 1)
-    attempts = int(attempts)
-
-    if attempts >= MAX_ATTEMPTS:
-        redis_client.delete(f"sa_login:{email}")
-        raise HTTPException(status_code=429, detail="Too many wrong attempts. Request a new code.")
-
-    if not secrets.compare_digest(code, expected):
-        redis_client.set_with_ttl(f"sa_login:{email}", f"{expected}:{attempts + 1}", OTP_TTL)
-        raise HTTPException(
-            status_code=400,
-            detail=f"Incorrect code. {MAX_ATTEMPTS - attempts - 1} attempts left.",
-        )
+    result = otp.verify(f"sa_login:{email}", code, OTP_TTL)
+    if not result.ok:
+        otp.raise_for(result)
 
     supabase = get_supabase()
     # Re-check approval at verification. A grant could have been revoked
     # in the ten minutes since the code was issued.
     if not is_approved_email(supabase, email):
-        redis_client.delete(f"sa_login:{email}")
         raise HTTPException(status_code=403, detail="This address is no longer approved.")
 
-    redis_client.delete(f"sa_login:{email}")
     user = _find_or_create_user(supabase, email)
 
     # Link the grant to the account now that one exists, and record the
@@ -186,14 +186,7 @@ def verify_code(body: dict = Body(...)):
             detail="The server is missing JWT_SECRET, so it cannot issue a session. Set it in the backend environment.",
         )
 
-    token = jwt.encode(
-        {"sub": user["id"], "exp": datetime.now(timezone.utc) + timedelta(hours=SESSION_HOURS)},
-        settings.jwt_secret,
-        algorithm="HS256",
-    )
-    # Marks this session as having passed the emailed-code check, which
-    # is what the panel's gate looks for.
-    redis_client.set_with_ttl(f"sa_session:{user['id']}", secrets.token_urlsafe(32), SESSION_HOURS * 3600)
+    token = issue_session_token(user["id"], SESSION_HOURS * 3600)
 
     return {
         "access_token": token,
@@ -203,27 +196,37 @@ def verify_code(body: dict = Body(...)):
     }
 
 
+def issue_session_token(user_id: str, marker_ttl: int, token_exp: datetime | None = None) -> str:
+    """A JWT bound to a fresh super-admin session marker.
+
+    The `sa` claim and the Redis marker carry the same random value;
+    authz.has_super_admin_session requires them to match. Writing the
+    marker replaces any previous one, so the account's earlier
+    super-admin session (another device, an older step-up) ends here.
+    `token_exp` lets the step-up flow keep the user's normal token
+    lifetime while the marker expires sooner on its own.
+    """
+    sid = secrets.token_urlsafe(24)
+    redis_client.set_with_ttl(session_key(user_id), sid, marker_ttl)
+    exp = token_exp or (datetime.now(timezone.utc) + timedelta(seconds=marker_ttl))
+    return jwt.encode({"sub": user_id, "exp": exp, "sa": sid}, settings.jwt_secret, algorithm="HS256")
+
+
 # ── managing who is approved ──────────────────────────────────────
+#
+# The one API for this. /super-admins in platform.py, keyed by user id,
+# is a deprecated alias that calls the helpers below, so both paths share
+# the same safeguards: you cannot remove yourself, the platform cannot be
+# left with no admin, and a removed admin's live session ends at once.
 
-@router.get("/admins")
-def list_admins(current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
-    supabase = get_supabase()
-    rows = supabase.table("super_admins").select("*").order("created_at").execute().data
-    return {
-        "admins": rows,
-        "bootstrap_emails": sorted(_bootstrap_emails()),
-    }
+def list_admin_rows(supabase) -> list[dict]:
+    return supabase.table("super_admins").select("*").order("created_at").execute().data or []
 
 
-@router.post("/admins")
-def add_admin(body: dict = Body(...), current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
-    email = (body.get("email") or "").strip().lower()
+def add_admin_by_email(supabase, email: str, granted_by: str) -> dict:
+    email = (email or "").strip().lower()
     if "@" not in email:
         raise HTTPException(status_code=422, detail="Enter a valid email address.")
-
-    supabase = get_supabase()
     if supabase.table("super_admins").select("id").ilike("email", email).execute().data:
         raise HTTPException(status_code=409, detail="That address is already an admin.")
 
@@ -235,43 +238,93 @@ def add_admin(body: dict = Body(...), current_user: dict = Depends(get_current_u
         .insert({
             "email": email,
             "user_id": existing_user.data[0]["id"] if existing_user.data else None,
-            "granted_by": current_user["id"],
+            "granted_by": granted_by,
             "is_active": True,
         })
         .execute()
     )
-    return inserted.data[0]
+    _audit(supabase, granted_by, "super_admin.granted", inserted.data[0]["id"], {"email": mask_email(email)})
+
+    # Tell them. The grant stands even if the email does not go out --
+    # the inviter sees `invite_email` and can pass the news on by hand.
+    invite = {"sent": True}
+    try:
+        send_email(
+            to=email,
+            subject="You have Festify Admin Panel access",
+            body=(
+                "You have been approved for the Festify Admin Panel.\n\n"
+                "Sign in at /super on the Festify site with this email address. "
+                "We will send a one-time code each time you sign in; no password is needed.\n\n"
+                "If you were not expecting this, ignore this email."
+            ),
+        )
+    except EmailError as e:
+        invite = {"sent": False, "reasons": e.reasons}
+    return {**inserted.data[0], "invite_email": invite}
 
 
-@router.delete("/admins/{admin_id}")
-def remove_admin(admin_id: str, current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
-    supabase = get_supabase()
-
-    row = supabase.table("super_admins").select("*").eq("id", admin_id).execute()
-    if not row.data:
-        raise HTTPException(status_code=404, detail="No such admin")
-
-    target = row.data[0]
-    if (target.get("email") or "").lower() == (current_user.get("email") or "").lower():
+def remove_admin_row(supabase, target: dict, current_user: dict) -> None:
+    me_email = (current_user.get("email") or "").lower()
+    if (target.get("email") or "").lower() == me_email or (
+        target.get("user_id") and target.get("user_id") == current_user.get("id")
+    ):
         # Removing your own access mid-session could leave the platform
         # with no reachable admin at all.
         raise HTTPException(status_code=409, detail="You cannot remove your own admin access.")
 
-    remaining = supabase.table("super_admins").select("id").eq("is_active", True).execute()
-    if len(remaining.data) <= 1 and not _bootstrap_emails():
+    active = [r for r in list_admin_rows(supabase) if r.get("is_active", True)]
+    others = [r for r in active if r.get("id") != target.get("id")]
+    if not others and not bootstrap_super_admin_emails():
         raise HTTPException(
             status_code=409,
             detail="This is the last super admin. Add another before removing this one.",
         )
 
-    supabase.table("super_admins").delete().eq("id", admin_id).execute()
+    supabase.table("super_admins").delete().eq("id", target["id"]).execute()
     if target.get("user_id"):
-        redis_client.delete(f"sa_session:{target['user_id']}")
+        redis_client.delete(session_key(target["user_id"]))
+    _audit(supabase, current_user["id"], "super_admin.removed", target["id"],
+           {"email": mask_email(target.get("email"))})
+
+
+def _audit(supabase, actor_id, action, target_id, metadata):
+    try:
+        supabase.table("audit_log").insert({
+            "actor_id": actor_id, "action_type": action, "target_type": "super_admin",
+            "target_id": target_id, "metadata": metadata,
+        }).execute()
+    except Exception:
+        logger.exception("audit write failed: %s", action)
+
+
+@router.get("/admins")
+def list_admins(current_user: dict = Depends(super_admin)):
+    return {
+        "admins": list_admin_rows(get_supabase()),
+        "bootstrap_emails": sorted(bootstrap_super_admin_emails()),
+    }
+
+
+@router.post("/admins")
+def add_admin(body: dict = Body(...), current_user: dict = Depends(super_admin)):
+    return add_admin_by_email(get_supabase(), body.get("email"), current_user["id"])
+
+
+@router.delete("/admins/{admin_id}")
+def remove_admin(admin_id: str, current_user: dict = Depends(super_admin)):
+    supabase = get_supabase()
+    row = supabase.table("super_admins").select("*").eq("id", admin_id).execute()
+    if not row.data:
+        raise HTTPException(status_code=404, detail="No such admin")
+    remove_admin_row(supabase, row.data[0], current_user)
     return {"removed": admin_id}
 
 
 @router.post("/logout")
 def logout(current_user: dict = Depends(get_current_user)):
-    redis_client.delete(f"sa_session:{current_user['id']}")
+    # Only end the marker this token holds; a stale token must not be able
+    # to sign out the session that replaced it.
+    if has_super_admin_session(current_user):
+        redis_client.delete(session_key(current_user["id"]))
     return {"logged_out": True}

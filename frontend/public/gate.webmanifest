@@ -1,0 +1,14 @@
+{
+  "name": "Festify Gate",
+  "short_name": "Gate",
+  "description": "Scan Festify tickets at the gate, online or offline.",
+  "start_url": "/gate",
+  "scope": "/gate",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#16101F",
+  "theme_color": "#16101F",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

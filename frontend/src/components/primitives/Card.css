@@ -1,8 +1,10 @@
-/* components/primitives/Card.css */
+/* components/primitives/Card.css
+   Paper on night: the default card is canvas paper, whatever it sits on.
+   Teal is the ink card. Sage and cool are the sunk paper. */
 .card {
   background-color: var(--color-canvas);
   color: var(--color-ink);
-  border: var(--border-hairline);
+  border: 1px solid var(--paper-line);
   border-radius: var(--radius-lg);
   font-family: var(--font-body);
   font-size: var(--text-body-md);
@@ -10,55 +12,38 @@
 }
 
 /* ── Padding variants ── */
-.card--pad-sm  { padding: var(--space-md); }
+.card--pad-sm  { padding: 12px; }
 .card--pad-md  { padding: var(--space-lg); }
 .card--pad-lg  { padding: var(--space-xl); }
 
 /* ── Surface variants ── */
 .card--teal {
   background-color: var(--color-ink);
-  color: var(--color-canvas);
-  border: var(--border-hairline-canvas);
+  color: var(--text-on-ink);
+  border: var(--border-hairline-ink);
 }
-.card--sage {
-  background-color: var(--color-surface-sage);
-  color: var(--color-ink);
-  border: var(--border-hairline-teal);
-}
+.card--sage,
 .card--cool {
-  background-color: var(--color-surface-cool);
+  background-color: var(--paper-sunk);
   color: var(--color-ink);
-  border: var(--border-hairline-teal);
+  border-color: var(--paper-line);
 }
 
-/* ── Interactive card — manga-panel lift: hard offset shadow, not blur ── */
+/* ── Interactive card: the rule darkens on hover, nothing moves ── */
 .card--interactive {
   cursor: pointer;
-  transition: transform var(--duration-normal) var(--ease-spring),
-              box-shadow var(--duration-normal) var(--ease-spring),
-              border-color var(--duration-fast) var(--ease-out);
+  transition: border-color var(--duration-fast) var(--ease-out),
+              background-color var(--duration-fast) var(--ease-out);
 }
-.card--interactive:hover {
-  transform: translate(-3px, -3px);
-  border-color: var(--color-ink);
-  box-shadow: 5px 5px 0 var(--color-accent);
-}
-.card--interactive:active {
-  transform: translate(0, 0);
-  box-shadow: none;
-  transition-duration: var(--duration-instant);
-}
-.card--interactive:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
+.card--interactive:hover { border-color: var(--color-primary); }
+.card--teal.card--interactive:hover { border-color: var(--color-link-on-ink); }
 
-/* ── Selected state ── */
+/* ── Selected: a 2px violet rule and a violet wash (aria-pressed too) ── */
 .card--selected {
-  border: 2px solid var(--color-accent);
-  background-color: rgba(255, 61, 138, 0.08);
-  box-shadow: 4px 4px 0 var(--color-accent);
+  border: 2px solid var(--color-primary);
+  background-color: var(--color-surface-sage);
 }
 .card--teal.card--selected {
-  border: 2px solid var(--color-accent);
+  border-color: var(--color-link-on-ink);
+  background-color: var(--ink-raised);
 }

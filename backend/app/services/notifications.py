@@ -38,6 +38,7 @@ TYPES = {
         NotificationType("theft_report_decision", email=True, in_app=True, mandatory=True),
         NotificationType("organizer_application", email=True, in_app=True, mandatory=True),
         NotificationType("ticket_reissued", email=True, in_app=True, mandatory=True),
+        NotificationType("admin_role_granted", email=True, in_app=True, mandatory=True),
         NotificationType("wishlist_alert", email=False, in_app=True, mandatory=False),
         NotificationType("event_reminder", email=False, in_app=True, mandatory=False),
         NotificationType("org_broadcast", email=False, in_app=True, mandatory=False),

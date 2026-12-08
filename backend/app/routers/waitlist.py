@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 
-from app.authz import require_org_manager
+from app.authz import require_capability
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import WaitlistJoin
@@ -57,7 +57,7 @@ def list_waitlist(tier_id: str, current_user: dict = Depends(get_current_user)):
     event_result = (
         supabase.table("events").select("org_group_id").eq("id", tier_result.data[0]["event_id"]).execute()
     )
-    require_org_manager(current_user["id"], event_result.data[0]["org_group_id"])
+    require_capability(current_user, event_result.data[0]["org_group_id"], "attendees.view")
 
     result = (
         supabase.table("event_waitlist")

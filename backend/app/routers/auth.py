@@ -13,7 +13,8 @@ from app.core.config import settings
 from app.core.security import JWT_ALGORITHM
 from app.core.supabase_client import get_supabase
 from app.membership import level_for, prime_status
-from app.deps import get_current_user
+from app.authz import capabilities_for, normalize_role
+from app.deps import get_current_user, public_user
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
@@ -152,7 +153,7 @@ def _with_profile(user: dict) -> dict:
     prime = prime_status(active_pass)
 
     return {
-        **user,
+        **public_user(user),
         # The column is full_name; every client surface reads `name`, so
         # the profile header and avatar have been rendering blank for
         # everyone. Aliasing here fixes each call site at once rather
@@ -170,15 +171,18 @@ def _with_profile(user: dict) -> dict:
         "prime_plan": prime["plan"],
         "prime_pass_expires_at": prime["expires_at"],
         "is_college_verified": bool(user.get("college_verified_at")),
+        # Roles normalized (leader -> owner, ticket_checker -> security)
+        # with the capabilities each grants, so the client can render the
+        # organizer workspace from the same table the API enforces.
         "org_memberships": [
             {
                 "org_id": r["org_group_id"],
                 "org_name": names_by_id.get(r["org_group_id"]),
-                # The UI's ownership check looks for 'owner'; the DB's
-                # equivalent top role is 'leader'.
-                "role": "owner" if r["role"] == "leader" else r["role"],
+                "role": normalize_role(r["role"]),
+                "capabilities": sorted(capabilities_for([r["role"]])),
             }
             for r in roles.data
+            if normalize_role(r["role"])
         ],
     }
 

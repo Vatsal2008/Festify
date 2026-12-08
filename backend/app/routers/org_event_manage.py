@@ -23,7 +23,8 @@ import logging
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from app.authz import is_super_admin, require_org_manager
+from app.authz import require_capability
+from app.core import cache
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.routers.events import _enrich_events
@@ -52,8 +53,7 @@ def _event_for_manager(supabase, event_id: str, user: dict) -> dict:
     if not rows:
         raise HTTPException(status_code=404, detail="Event not found")
     event = rows[0]
-    if not is_super_admin(user):
-        require_org_manager(user["id"], event["org_group_id"])
+    require_capability(user, event["org_group_id"], "events.edit", allow_super_admin=True)
     return event
 
 
@@ -83,15 +83,17 @@ def get_manageable_event(event_id: str, current_user: dict = Depends(get_current
         .data
     ) or []
 
+    # One count per tier, not two (sold and the floor are the same number).
+    sold = {t["id"]: _sold_for_tier(supabase, t["id"]) for t in tiers}
     return {
         **_enrich_events(supabase, [event], current_user)[0],
         "tiers_managed": [
             {
                 **t,
-                "sold": _sold_for_tier(supabase, t["id"]),
+                "sold": sold[t["id"]],
                 # Stated rather than left for the client to infer, so the
                 # editor and the server cannot disagree about the floor.
-                "min_pool_capacity": _sold_for_tier(supabase, t["id"]),
+                "min_pool_capacity": sold[t["id"]],
                 "price_locked": True,
             }
             for t in tiers
@@ -170,6 +172,7 @@ def update_own_event(
     updated = supabase.table("events").update(patch).eq("id", event_id).execute().data
     if not updated:
         raise HTTPException(status_code=500, detail="The update did not apply.")
+    cache.invalidate()
     return _enrich_events(supabase, updated, current_user)[0]
 
 
@@ -240,4 +243,5 @@ def update_own_tier(
     )
     if not updated:
         raise HTTPException(status_code=500, detail="The update did not apply.")
+    cache.invalidate()
     return {**updated[0], "sold": _sold_for_tier(supabase, tier_id)}

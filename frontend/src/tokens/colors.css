@@ -15,7 +15,10 @@
   --color-surface-cool:   #EEEAFA;   /* cool lavender-gray card surface */
   --color-primary:        #6C4DFF;   /* electric violet — the main-stage brand color */
   --color-accent:         #FF3D8A;   /* hype pink — the single loudest CTA/highlight per section */
-  --color-link-blue:      #6C4DFF;   /* inline links — violet, not browser-default blue */
+  /* Inline links on paper. #6C4DFF is 4.6:1 there at best; the deeper
+     violet keeps body-size links comfortably past AA. On ink use
+     --color-link-on-ink. */
+  --color-link-blue:      #5236E0;
   --color-hairline:       #E4DCF2;   /* 1px card borders on canvas (light) sections */
   --color-hairline-light: #2E2140;   /* 1px card borders on ink (dark) sections */
 
@@ -73,4 +76,59 @@
   --glow-electric: 0 0 0 1px rgba(108, 77, 255, 0.4), 0 8px 24px rgba(108, 77, 255, 0.35);
   --glow-hype:     0 0 0 1px rgba(255, 61, 138, 0.4), 0 8px 24px rgba(255, 61, 138, 0.35);
   --glow-live:     0 0 12px rgba(212, 255, 61, 0.6);
+  /* ── Paper on night (festival look) ──
+     Text rungs, measured against their own ground. */
+  --text-on-ink:          #FFFFFF;
+  --text-on-ink-2:        #C9C2D6;   /* secondary on ink, 10.8:1 */
+  --text-on-ink-3:        #A79FB8;   /* muted on ink, 7.4:1 */
+  --color-link-on-ink:    #B9A8FF;
+  --text-on-paper-2:      #4A4057;   /* secondary on paper, 9.1:1 */
+  --text-on-paper-3:      #6B6178;   /* muted on paper, 5.4:1 */
+
+  /* Paper and ink surfaces */
+  --paper-raised:         #FFFFFF;
+  --paper-sunk:           #EFE8DC;   /* tab rails, active nav row */
+  --paper-line:           #E4DCCD;   /* hairlines on paper */
+  --paper-dash:           #CFC6B8;   /* dashed empty frames */
+  --paper-tear:           #B8AFA0;   /* ticket tear line */
+  --ink-raised:           #2A2236;   /* cards and hairlines on ink */
+  --ink-line:             #3A3048;
+  --ink-dash:             #6E6380;
+
+  /* Focus ring: violet everywhere, 3px */
+  --focus-ring:           3px solid #6C4DFF;
+
+  /* Ticket stub */
+  --stub-radius:          14px;
+  --stub-notch:           24px;
+
+  /* Wristbands: one colour per category. The darker steps on Party,
+     Theatre and Hackathon exist so white text clears 4.5:1. */
+  --band-music:       #6C4DFF;  --band-music-ink:     #FFFFFF;
+  --band-hackathon:   #3B2A99;  --band-hackathon-ink: #FFFFFF;
+  --band-sports:      #B9A8FF;  --band-sports-ink:    #16101F;
+  --band-cultural:    #FF3D8A;  --band-cultural-ink:  #16101F;
+  --band-party:       #B8235F;  --band-party-ink:     #FFFFFF;
+  --band-talk:        #FFB3CF;  --band-talk-ink:      #16101F;
+  --band-comedy:      #FF7A29;  --band-comedy-ink:    #16101F;
+  --band-theatre:     #B4501A;  --band-theatre-ink:   #FFFFFF;
+  --band-workshop:    #FFC199;  --band-workshop-ink:  #16101F;
+
+  /* Stamps (on paper only) */
+  --stamp-scanned:    #6C4DFF;
+  --stamp-used:       #16101F;
+  --stamp-replaced:   #B8235F;
+
+  /* Control booth status chips: background / text. Always with a word. */
+  --chip-ok-bg:       #D7F5E3;  --chip-ok-fg:       #0B5C2E;   /* on sale, approved */
+  --chip-quiet-bg:    #E9E3D8;  --chip-quiet-fg:    #4A4057;   /* sold out, draft, decided */
+  --chip-wait-bg:     #FFE4D1;  --chip-wait-fg:     #8A3A0E;   /* pending, open */
+  --chip-stop-bg:     #F9D9DF;  --chip-stop-fg:     #9E1028;   /* blocked, rejected */
+
+  /* Gate results. Each differs in lightness, word, icon and sound. */
+  --gate-admitted:    #2ECC71;   /* ink text */
+  --gate-repeat:      #FF7A29;   /* ink text, ink stripes */
+  --gate-blocked:     #C4132F;   /* white text */
+  --gate-invalid:     #0B0714;   /* white text, white frame */
+  --gate-unchecked:   #FBF7F0;   /* ink text, dashed ink frame */
 }

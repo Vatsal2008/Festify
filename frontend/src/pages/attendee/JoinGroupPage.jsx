@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { PageShell, TealBand, CanvasBand } from '@/components/layout';
+import { PageShell, TealBand } from '@/components/layout';
 import Button from '@/components/primitives/Button';
 import Badge from '@/components/primitives/Badge';
 import { Avatar } from '@/components/primitives/Primitives';
@@ -38,13 +38,13 @@ export default function JoinGroupPage() {
 
   return (
     <PageShell>
-      <TealBand variant="compact">
-        <h1 className="type-display-md" style={{ color: 'var(--color-canvas)' }}>Groups</h1>
+      <TealBand variant="compact" className="att-band att-band--head">
+        <h1 className="att-title">Groups</h1>
       </TealBand>
 
-      <CanvasBand>
-        <section className="jg">
-          <h2 className="type-label-mono">Join a group</h2>
+      <TealBand className="att-band att-band--body">
+        <section className="jg" aria-labelledby="jg-join-title">
+          <h2 id="jg-join-title" className="jg__title">Join a group</h2>
           <p className="jg__body">
             Whoever bought the tickets can send you a key. Enter it here and your ticket lands in
             your wallet.
@@ -70,7 +70,7 @@ export default function JoinGroupPage() {
         </section>
 
         <section className="jg__list" aria-label="Your groups">
-          <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-lg)' }}>Your groups</h2>
+          <h2 className="label-tracked att-section-label">Your groups</h2>
 
           {groupsQuery.isSuccess && groups.length === 0 && (
             <div className="empty-state">
@@ -83,10 +83,10 @@ export default function JoinGroupPage() {
           )}
 
           {groups.map((g) => (
-            <div key={g.id} className="jg__card">
+            <div key={g.id} className="jg__card on-paper">
               <div className="jg__card-head">
                 <div>
-                  <p className="jg__card-title"><UsersIcon size={14} /> {g.event?.title ?? 'Event'}</p>
+                  <p className="jg__card-title"><UsersIcon size={16} aria-hidden="true" /> {g.event?.title ?? 'Event'}</p>
                   <p className="jg__card-sub">{g.name}</p>
                 </div>
                 <Badge variant={g.is_leader ? 'accent' : 'default'}>
@@ -99,13 +99,15 @@ export default function JoinGroupPage() {
                   <span key={m.user_id} className="jg__chip" title={m.name}>
                     <Avatar name={m.name} src={m.avatar_url} size="xs" />
                     {m.name.split(' ')[0]}
-                    {m.has_ticket && <CheckIcon size={11} />}
+                    {m.has_ticket && (
+                      <><CheckIcon size={12} aria-hidden="true" /><span className="visually-hidden">has a ticket</span></>
+                    )}
                   </span>
                 ))}
               </div>
 
               <div className="jg__card-foot">
-                <span className="jg__card-count">{g.seats_taken}/{g.size} seated</span>
+                <span className="jg__card-count mono tnum">{g.seats_taken}/{g.size} seated</span>
                 <Button variant="secondary" size="sm" onClick={() => navigate('/me/tickets')}>
                   View tickets
                 </Button>
@@ -113,7 +115,7 @@ export default function JoinGroupPage() {
             </div>
           ))}
         </section>
-      </CanvasBand>
+      </TealBand>
     </PageShell>
   );
 }

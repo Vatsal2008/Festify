@@ -2,11 +2,10 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { PageShell, TealBand, CanvasBand } from '@/components/layout';
+import { PageShell, TealBand } from '@/components/layout';
 import { EventStateChip, TicketTierCard, OrganizerCard, ReviewCard, ReviewForm, EarlyAccessBanner, coverFor } from '@/components/domain';
 import MediaGallery from '@/components/domain/MediaGallery';
 import Button from '@/components/primitives/Button';
-import Badge from '@/components/primitives/Badge';
 import Modal from '@/components/primitives/Modal';
 import { StarRating, Spinner } from '@/components/primitives/Primitives';
 import QueryBoundary from '@/components/primitives/QueryBoundary';
@@ -16,12 +15,49 @@ import { queryKeys } from '@/constants/queryKeys';
 import { openCheckout } from '@/lib/payments/razorpay';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { useToast } from '@/store/uiStore';
-import {
-  CalendarIcon, MapPinIcon, UsersIcon, TicketIcon, ZapIcon, HeartIcon,
-  StarIcon, CheckIcon
-} from '@/components/icons/Icons';
+import { ZapIcon, HeartIcon, StarIcon } from '@/components/icons/Icons';
 import { format } from 'date-fns';
 import '@/pages/pages.css';
+
+// ── Display helpers (display only; nothing here is sent anywhere) ──
+/** ₹ with Indian grouping: ₹1,00,000. */
+const inr = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
+
+const BANDS = ['music', 'hackathon', 'sports', 'cultural', 'party', 'talk', 'comedy', 'theatre', 'workshop'];
+const bandClass = (category) => {
+  const key = String(category ?? '').toLowerCase();
+  return BANDS.includes(key) ? `band--${key}` : '';
+};
+
+const validDate = (dt) => {
+  const d = new Date(dt);
+  return dt && !Number.isNaN(d.getTime()) ? d : null;
+};
+
+/** The cover date: a giant day numeral and a DOW/month stack. */
+function coverDate(start, end) {
+  const s = validDate(start);
+  if (!s) return null;
+  const e = validDate(end);
+  const multi = e && format(e, 'yyyy-MM-dd') !== format(s, 'yyyy-MM-dd');
+  return {
+    day: format(s, 'dd'),
+    top: `${format(s, 'EEE').toUpperCase()}${multi ? '–' : ''}`,
+    bottom: (multi ? format(e, 'EEE') : format(s, 'MMM')).toUpperCase(),
+  };
+}
+
+/** The lowest tier price, as the poster reads it: "from ₹499". */
+function priceFrom(tiers) {
+  const prices = (tiers ?? []).map((t) => t.price).filter((p) => p != null);
+  if (!prices.length) return null;
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  if (max === 0) return 'Free';
+  if (min === max) return inr(min);
+  if (min === 0) return `Free – ${inr(max)}`;
+  return `from ${inr(min)}`;
+}
 
 export default function EventDetailPage() {
   const { id } = useParams();
@@ -175,250 +211,312 @@ export default function EventDetailPage() {
     }
   };
 
-  const formatDt = (dt) => { try { return format(new Date(dt), 'EEEE, d MMMM yyyy'); } catch { return dt; } };
-  const formatTm = (dt) => { try { return format(new Date(dt), 'h:mm a'); } catch { return dt; } };
+  /** "Sat 12 Dec, 7:00 PM", with the year only when it is not this one. */
+  const formatWhen = (dt) => {
+    const d = validDate(dt);
+    if (!d) return dt;
+    return format(d, d.getFullYear() === new Date().getFullYear() ? 'EEE d MMM, h:mm a' : 'EEE d MMM yyyy, h:mm a');
+  };
+  /** "Sat 12 Dec" */
+  const formatDay = (dt) => { const d = validDate(dt); return d ? format(d, 'EEE d MMM') : dt; };
 
   const totalPrice = selectedTier ? selectedTier.price * quantity : 0;
   const maxTickets = (event?.capacity ?? 0) > 200 ? 10 : 5;
   const reviews = reviewsQuery.data ?? [];
   const isSoldOut = event?.state === 'sold_out';
 
+  // The two buy actions, shared by the ticket box and the phone buy bar.
+  const joinWaitlist = (ev) => {
+    if (!requireAuth()) return;
+    const tier = selectedTier || ev.tiers[0];
+    if (tier) waitlistMutation.mutate(tier.id);
+  };
+  const startPurchase = () => {
+    if (!requireAuth()) return;
+    if (!selectedTier) { toast.warning('Pick a ticket tier first.'); return; }
+    setShowPurchaseModal(true);
+  };
+  const totalLabel = totalPrice === 0 ? 'Free' : inr(totalPrice);
+
   return (
     <PageShell>
-      <QueryBoundary
-        query={eventQuery}
-        isEmpty={() => false}
-        loadingLabel="Loading event"
-        minHeight={520}
-      >
-        {(ev) => (
-          <>
-            <TealBand
-              variant="hero"
-              style={{
-                // Lighter at the top than it was: the old 0.55 -> 0.92 scrim was
-                // tuned for a hero with no photo behind it, and it drowned the
-                // cover once one was there. Still opaque enough at the bottom
-                // that the title and meta line stay legible over any image.
-                backgroundImage: `linear-gradient(180deg, rgba(22,16,31,0.30) 0%, rgba(17,11,26,0.68) 55%, rgba(11,7,20,0.92) 100%), url(${coverFor(ev)})`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-                marginTop: 'calc(-1 * (var(--nav-height) + 32px))',
-                paddingTop: 'calc(var(--nav-height) + 88px)',
-              }}
-            >
-              <div className="event-detail-hero">
-                <div style={{ display: 'flex', gap: 'var(--space-md)', flexWrap: 'wrap', marginBottom: 'var(--space-lg)' }}>
-                  <EventStateChip state={ev.state} />
-                  <Badge variant="canvas">{ev.category}</Badge>
-                  {ev.organizer?.trust_tier === 'trusted' && (
-                    <Badge variant="accent" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <StarIcon size={12} filled /> Trusted Organizer
-                    </Badge>
-                  )}
+      <div className="discovery-page event-page on-ink">
+        <QueryBoundary
+          query={eventQuery}
+          isEmpty={() => false}
+          loadingLabel="Loading event"
+          minHeight={520}
+        >
+          {(ev) => {
+            const when = coverDate(ev.start_date, ev.end_date);
+            const fromPrice = priceFrom(ev.tiers);
+            const hasCover = !!ev.cover_image;
+            return (
+              <>
+                {/* ── Cover: the organiser's photo, or the wristband colour ── */}
+                <div
+                  className={`event-hero__cover ${hasCover ? 'event-hero__cover--photo' : 'event-hero__cover--plain'} ${bandClass(ev.category)}`}
+                  style={hasCover ? { backgroundImage: `url(${coverFor(ev)})` } : undefined}
+                >
+                  <div className="event-hero__date-row">
+                    {when && (
+                      <>
+                        <span className="event-hero__day" aria-hidden="true">{when.day}</span>
+                        <span className="event-hero__dow" aria-hidden="true">{when.top}<br />{when.bottom}</span>
+                      </>
+                    )}
+                    <span className={`band ${bandClass(ev.category)}`}>{ev.category}</span>
+                  </div>
                 </div>
 
-                <h1 className="event-detail-hero__title">{ev.title}</h1>
-
-                <div className="event-detail-hero__meta">
-                  <span className="event-detail-hero__meta-item">
-                    <CalendarIcon size={16} /> {formatDt(ev.start_date)} · {formatTm(ev.start_date)}
-                  </span>
-                  <span className="event-detail-hero__meta-item">
-                    <MapPinIcon size={16} /> {ev.venue}
-                  </span>
-                  {ev.organizer && (
-                    <span className="event-detail-hero__meta-item">
-                      <UsersIcon size={16} /> {ev.organizer?.name ?? 'Organizer'}
-                    </span>
-                  )}
-                  {ev.capacity != null && (
-                    <span className="event-detail-hero__meta-item">
-                      <TicketIcon size={16} /> {(ev.capacity ?? 0).toLocaleString()} capacity
-                    </span>
-                  )}
-                </div>
-
-              </div>
-            </TealBand>
-
-            <EarlyAccessBanner event={ev} />
-
-            <CanvasBand>
-              <div className="event-detail-layout">
-                <div>
-                  {/* Media first: the video and photos say more about an
-                      event than its description does, and they are what a
-                      visitor came to look at. Deliberately unlabelled --
-                      "Gallery" over obvious photographs names something
-                      nobody needed named. */}
-                  <MediaGallery media={galleryMedia} />
-
-                  <section aria-labelledby="about-heading" style={{ marginTop: 'var(--space-3xl)' }}>
-                    <h2 id="about-heading" className="type-label-mono" style={{ marginBottom: 'var(--space-lg)' }}>About this event</h2>
-                    <div className="type-body-md" style={{ whiteSpace: 'pre-line', lineHeight: 'var(--lh-body-md)' }}>
-                      {ev.description || 'No description provided.'}
-                    </div>
-                  </section>
-
-                  <section aria-labelledby="reviews-heading" style={{ marginTop: 'var(--space-3xl)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-xl)', marginBottom: 'var(--space-xl)' }}>
-                      <h2 id="reviews-heading" className="type-label-mono">Reviews</h2>
-                      {ev.avg_rating && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-md)' }}>
-                          <StarRating value={ev.avg_rating} size={18} />
-                          <span className="type-body-md">{ev.avg_rating} ({ev.review_count})</span>
-                        </div>
+                {/* ── Above the fold: title, when, where, price, Get tickets ── */}
+                <TealBand className="event-hero">
+                  <div className="event-hero__head">
+                    <h1 className={`event-hero__title ${(ev.title ?? '').length > 40 ? 'event-hero__title--long' : ''}`}>{ev.title}</h1>
+                    <p className="event-hero__when">{formatWhen(ev.start_date)}</p>
+                    <p className="event-hero__where">{ev.venue}</p>
+                    <div className="event-hero__meta">
+                      {ev.organizer && <span>by {ev.organizer?.name ?? 'Organizer'}</span>}
+                      {ev.organizer?.trust_tier === 'trusted' && (
+                        <span className="status-chip event-hero__trusted">
+                          <StarIcon size={12} filled aria-hidden="true" /> Trusted organizer
+                        </span>
+                      )}
+                      {ev.capacity != null && (
+                        <span className="tnum">{(ev.capacity ?? 0).toLocaleString('en-IN')} capacity</span>
                       )}
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)', marginBottom: 'var(--space-xl)' }}>
-                      {reviews.length === 0 && (
-                        <p className="type-body-sm" style={{ color: 'rgba(22,16,31,0.6)' }}>
-                          No reviews yet. Only people who bought a ticket can review this event.
-                        </p>
-                      )}
-                      {reviews.map(r => <ReviewCard key={r.id} review={r} />)}
+                    <div className="event-hero__price-row">
+                      {fromPrice && <span className="event-hero__price">{fromPrice}</span>}
+                      <EventStateChip state={ev.state} />
                     </div>
-                    {isAuthenticated && (
-                      <ReviewForm eventId={ev.id} onSubmit={(body) => reviewMutation.mutate(body)} />
-                    )}
-                  </section>
-                </div>
+                    <a href="#tickets" className="btn btn--primary btn--lg btn--full event-hero__cta">
+                      {isSoldOut ? 'Join waitlist' : 'Get tickets'}
+                    </a>
+                  </div>
+                </TealBand>
 
-                <aside aria-labelledby="tickets-heading">
-                  <h2 id="tickets-heading" className="type-label-mono" style={{ marginBottom: 'var(--space-lg)' }}>
-                    {isSoldOut ? 'Sold Out' : 'Select Tickets'}
-                  </h2>
-                  <div className="tiers-panel">
-                    {ev.tiers.length === 0 && (
-                      <p className="type-body-sm" style={{ color: 'rgba(22,16,31,0.6)' }}>
-                        Tickets for this event aren&apos;t on sale yet.
-                      </p>
-                    )}
-                    {ev.tiers.map(tier => (
-                      <TicketTierCard
-                        key={tier.id}
-                        tier={tier}
-                        isSelected={selectedTier?.id === tier.id}
-                        onSelect={setSelectedTier}
-                      />
-                    ))}
+                <EarlyAccessBanner event={ev} />
 
-                    {selectedTier && (
-                      <div className="tiers-panel__total">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-sm)' }}>
-                          <span className="type-body-sm">Quantity</span>
-                          <div style={{ display: 'flex', gap: 'var(--space-md)', alignItems: 'center' }}>
-                            <button onClick={() => setQuantity(q => Math.max(1, q - 1))} style={{ width: 28, height: 28, border: 'var(--border-hairline)', background: 'none', cursor: 'pointer', fontSize: 18 }} aria-label="Decrease quantity">−</button>
-                            <span className="type-body-md">{quantity}</span>
-                            <button onClick={() => setQuantity(q => Math.min(maxTickets, q + 1))} style={{ width: 28, height: 28, border: 'var(--border-hairline)', background: 'none', cursor: 'pointer', fontSize: 18 }} aria-label="Increase quantity">+</button>
+                <TealBand className="event-body">
+                  <div className="event-detail-layout">
+                    <section aria-labelledby="about-heading" className="event-detail__about">
+                      <h2 id="about-heading" className="event-section-title">About this event</h2>
+                      <div className="event-detail__desc">
+                        {ev.description || 'No description provided.'}
+                      </div>
+                    </section>
+
+                    {/* Media sits beside the description on wide screens and
+                        under the tickets on phones. Deliberately unlabelled --
+                        "Gallery" over obvious photographs names something
+                        nobody needed named. */}
+                    <div className="event-detail__media">
+                      <MediaGallery media={galleryMedia} />
+                    </div>
+
+                    <section aria-labelledby="reviews-heading" className="event-detail__reviews">
+                      <div className="event-reviews__summary">
+                        <h2 id="reviews-heading" className="event-section-title">Reviews</h2>
+                        {ev.avg_rating ? (
+                          <div className="event-reviews__score">
+                            <span className="event-reviews__avg tnum">{ev.avg_rating}</span>
+                            <StarRating value={ev.avg_rating} size={18} />
+                            <span className="event-reviews__count tnum">({ev.review_count})</span>
                           </div>
+                        ) : null}
+                      </div>
+                      <div className="event-reviews__list">
+                        {reviews.length === 0 && (
+                          <p className="event-detail__quiet">
+                            No reviews yet. Only people who bought a ticket can review this event.
+                          </p>
+                        )}
+                        {reviews.map(r => <ReviewCard key={r.id} review={r} />)}
+                      </div>
+                      {isAuthenticated && (
+                        <ReviewForm eventId={ev.id} onSubmit={(body) => reviewMutation.mutate(body)} />
+                      )}
+                    </section>
+
+                    <aside id="tickets" aria-labelledby="tickets-heading" className="event-detail__tickets">
+                      <div className="ticket-box">
+                        <h2 id="tickets-heading" className="event-section-title">
+                          {isSoldOut ? 'Sold out' : 'Select tickets'}
+                        </h2>
+                        <div className="tiers-panel">
+                          {ev.tiers.length === 0 && (
+                            <p className="event-detail__quiet">
+                              Tickets for this event aren&apos;t on sale yet.
+                            </p>
+                          )}
+                          {ev.tiers.map(tier => (
+                            <TicketTierCard
+                              key={tier.id}
+                              tier={tier}
+                              isSelected={selectedTier?.id === tier.id}
+                              onSelect={setSelectedTier}
+                            />
+                          ))}
                         </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: 'var(--border-hairline)', paddingTop: 'var(--space-md)', marginTop: 'var(--space-sm)' }}>
-                          <span className="type-body-md" style={{ fontWeight: 600 }}>Total</span>
-                          <span className="type-heading-lg">{totalPrice === 0 ? 'Free' : `₹${totalPrice}`}</span>
+
+                        {selectedTier && (
+                          <div className="ticket-slip on-paper">
+                            <div className="ticket-slip__row">
+                              <span>Quantity</span>
+                              <div className="qty-stepper">
+                                <button type="button" className="qty-stepper__btn" onClick={() => setQuantity(q => Math.max(1, q - 1))} aria-label="Decrease quantity">−</button>
+                                <span className="qty-stepper__value">{quantity}</span>
+                                <button type="button" className="qty-stepper__btn qty-stepper__btn--more" onClick={() => setQuantity(q => Math.min(maxTickets, q + 1))} aria-label="Increase quantity">+</button>
+                              </div>
+                            </div>
+                            <div className="ticket-slip__row ticket-slip__total">
+                              <strong>Total</strong>
+                              <strong>{totalLabel}</strong>
+                            </div>
+                          </div>
+                        )}
+
+                        {isSoldOut ? (
+                          <Button
+                            variant="secondary"
+                            size="lg"
+                            fullWidth
+                            isLoading={waitlistMutation.isPending}
+                            onClick={() => joinWaitlist(ev)}
+                          >
+                            Join waitlist
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="primary"
+                            size="lg"
+                            fullWidth
+                            isDisabled={!ev.tiers.length}
+                            onClick={startPurchase}
+                          >
+                            {isAuthenticated ? 'Buy tickets' : 'Sign in to buy'}
+                          </Button>
+                        )}
+                      </div>
+
+                      {ev.organizer && (
+                        <div className="event-detail__organizer">
+                          <h2 className="event-section-title">Organizer</h2>
+                          <OrganizerCard org={organizer ?? ev.organizer} />
                         </div>
+                      )}
+                    </aside>
+                  </div>
+                </TealBand>
+
+                {/* ── Phone buy bar: the price and the next step, always in reach ── */}
+                <div className="event-buybar">
+                  <div className="event-buybar__info">
+                    <span className="event-buybar__price">{selectedTier ? totalLabel : fromPrice}</span>
+                    <span className="event-buybar__sub">
+                      {selectedTier ? `${quantity} × ${selectedTier.name}` : formatDay(ev.start_date)}
+                    </span>
+                  </div>
+                  {isSoldOut ? (
+                    <Button variant="secondary" isLoading={waitlistMutation.isPending} onClick={() => joinWaitlist(ev)}>
+                      Join waitlist
+                    </Button>
+                  ) : selectedTier ? (
+                    <Button variant="primary" onClick={startPurchase}>
+                      {isAuthenticated ? 'Buy tickets' : 'Sign in to buy'}
+                    </Button>
+                  ) : (
+                    <a href="#tickets" className="btn btn--primary">Get tickets</a>
+                  )}
+                </div>
+
+                {/* ── Purchase confirmation ── */}
+                <Modal
+                  isOpen={showPurchaseModal}
+                  onClose={() => !isPaying && setShowPurchaseModal(false)}
+                  title="Confirm purchase"
+                  tone="ink"
+                  footer={
+                    <>
+                      <Button variant="ghost" onClick={() => setShowPurchaseModal(false)} isDisabled={isPaying}>Cancel</Button>
+                      <Button variant="primary" onClick={handleConfirmPurchase} isLoading={isPaying}>
+                        {totalPrice === 0 ? 'Get ticket' : `Pay ${inr(totalPrice)}`}
+                      </Button>
+                    </>
+                  }
+                >
+                  <div className="purchase-summary">
+                    {/* The order as a paper receipt: event, tier, quantity, total */}
+                    <div className="ticket-slip receipt on-paper">
+                      <p className="receipt__head mono">Festify · Your order</p>
+                      <p className="receipt__title">{ev.title}</p>
+                      <p className="receipt__where">
+                        {formatWhen(ev.start_date)}
+                        {ev.venue && <><br />{ev.venue}</>}
+                      </p>
+                      <dl className="receipt__lines">
+                        <div className="ticket-slip__row">
+                          <dt>Tier</dt>
+                          <dd>{selectedTier?.name}</dd>
+                        </div>
+                        <div className="ticket-slip__row">
+                          <dt>Quantity</dt>
+                          <dd className="mono tnum">{quantity}</dd>
+                        </div>
+                      </dl>
+                      <div className="ticket-slip__row ticket-slip__total">
+                        <strong className="label-tracked">Total</strong>
+                        <strong>{totalLabel}</strong>
+                      </div>
+                    </div>
+                    <p className="purchase-summary__note">
+                      Payment is by UPI. You&apos;ll be redirected to a secure Razorpay window.
+                    </p>
+                    {isPaying && (
+                      <div className="purchase-summary__paying">
+                        <Spinner size="sm" /> <span>Opening payment…</span>
                       </div>
                     )}
-
-                    {isSoldOut ? (
-                      <Button
-                        variant="secondary"
-                        fullWidth
-                        isLoading={waitlistMutation.isPending}
-                        onClick={() => {
-                          if (!requireAuth()) return;
-                          const tier = selectedTier || ev.tiers[0];
-                          if (tier) waitlistMutation.mutate(tier.id);
-                        }}
-                      >
-                        Join Waitlist
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="primary"
-                        fullWidth
-                        isDisabled={!ev.tiers.length}
-                        onClick={() => {
-                          if (!requireAuth()) return;
-                          if (!selectedTier) { toast.warning('Pick a ticket tier first.'); return; }
-                          setShowPurchaseModal(true);
-                        }}
-                      >
-                        {isAuthenticated ? 'Buy Tickets' : 'Sign in to Buy'}
-                      </Button>
-                    )}
                   </div>
+                </Modal>
 
-                  {ev.organizer && (
-                    <div style={{ marginTop: 'var(--space-2xl)' }}>
-                      <h2 className="type-label-mono" style={{ marginBottom: 'var(--space-lg)' }}>Organizer</h2>
-                      <OrganizerCard org={organizer ?? ev.organizer} />
+                {/* ── Success ── */}
+                <Modal
+                  isOpen={!!successOrder}
+                  onClose={() => setSuccessOrder(null)}
+                  title="You're in."
+                  tone="ink"
+                  footer={
+                    <Button variant="primary" onClick={() => { setSuccessOrder(null); navigate('/me/tickets'); }}>
+                      View my tickets
+                    </Button>
+                  }
+                >
+                  <div className="booking-success">
+                    <p className="booking-success__text">
+                      Your {successOrder?.tickets?.length === 1 ? 'ticket' : 'tickets'} for <strong>{ev.title}</strong> {successOrder?.tickets?.length === 1 ? 'is' : 'are'} confirmed. The QR code is ready in your ticket wallet.
+                    </p>
+                    {/* The ticket landing in the wallet: the one arrive moment */}
+                    <div className="stub booking-stub on-paper fx-arrive">
+                      <span className={`band ${bandClass(ev.category)}`}>{ev.category}</span>
+                      <span className="booking-stub__title">{ev.title}</span>
+                      <span className="booking-stub__when">{formatWhen(ev.start_date)}</span>
+                      {successOrder?.tickets?.[0]?.booking_code && (
+                        <span className="booking-stub__code">
+                          <span className="stub-label">Booking code</span>
+                          <span className="mono">{successOrder.tickets[0].booking_code}</span>
+                        </span>
+                      )}
+                      <span className="stub__perf" aria-hidden="true" />
                     </div>
-                  )}
-                </aside>
-              </div>
-            </CanvasBand>
-
-            {/* ── Purchase confirmation ── */}
-            <Modal
-              isOpen={showPurchaseModal}
-              onClose={() => !isPaying && setShowPurchaseModal(false)}
-              title="Confirm Purchase"
-              footer={
-                <>
-                  <Button variant="ghost" onClick={() => setShowPurchaseModal(false)} isDisabled={isPaying}>Cancel</Button>
-                  <Button variant="primary" onClick={handleConfirmPurchase} isLoading={isPaying}>
-                    {totalPrice === 0 ? 'Get ticket' : `Pay ₹${totalPrice}`}
-                  </Button>
-                </>
-              }
-            >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
-                <div><p className="type-label-mono" style={{ marginBottom: 4 }}>Event</p><p className="type-body-md">{ev.title}</p></div>
-                <div><p className="type-label-mono" style={{ marginBottom: 4 }}>Tier</p><p className="type-body-md">{selectedTier?.name}</p></div>
-                <div><p className="type-label-mono" style={{ marginBottom: 4 }}>Quantity</p><p className="type-body-md">{quantity}</p></div>
-                <div style={{ borderTop: 'var(--border-hairline)', paddingTop: 'var(--space-lg)' }}>
-                  <p className="type-label-mono" style={{ marginBottom: 4 }}>Total</p>
-                  <p className="type-display-md">{totalPrice === 0 ? 'Free' : `₹${totalPrice}`}</p>
-                </div>
-                <p className="type-body-xs" style={{ color: 'rgba(22,16,31,0.6)' }}>
-                  Payment is by UPI. You&apos;ll be redirected to a secure Razorpay window.
-                </p>
-                {isPaying && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-md)' }}>
-                    <Spinner size="sm" /> <span className="type-body-sm">Opening payment…</span>
                   </div>
-                )}
-              </div>
-            </Modal>
-
-            {/* ── Success ── */}
-            <Modal
-              isOpen={!!successOrder}
-              onClose={() => setSuccessOrder(null)}
-              title="Booking Confirmed!"
-              footer={
-                <Button variant="primary" onClick={() => { setSuccessOrder(null); navigate('/me/tickets'); }}>
-                  View My Tickets
-                </Button>
-              }
-            >
-              <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-xl)' }}>
-                <CheckIcon size={48} style={{ color: 'var(--color-success)' }} />
-                <p className="type-body-md">
-                  Your {successOrder?.tickets?.length === 1 ? 'ticket' : 'tickets'} for <strong>{ev.title}</strong> {successOrder?.tickets?.length === 1 ? 'is' : 'are'} confirmed. The QR code is ready in your ticket wallet.
-                </p>
-                {successOrder?.tickets?.[0]?.verify_code && (
-                  <Badge variant="success">
-                    Code: {successOrder.tickets[0].verify_code.slice(0, 8).toUpperCase()}
-                  </Badge>
-                )}
-              </div>
-            </Modal>
-          </>
-        )}
-      </QueryBoundary>
+                </Modal>
+              </>
+            );
+          }}
+        </QueryBoundary>
+      </div>
     </PageShell>
   );
 }

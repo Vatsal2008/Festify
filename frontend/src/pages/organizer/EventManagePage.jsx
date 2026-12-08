@@ -12,13 +12,13 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DashboardShell } from '@/components/layout';
 import MediaManager from '@/components/domain/MediaManager';
+import { EventStateChip } from '@/components/domain';
 import Button from '@/components/primitives/Button';
-import Badge from '@/components/primitives/Badge';
 import { Spinner } from '@/components/primitives/Primitives';
 import { orgEventsApi } from '@/lib/api/endpoints';
 import { apiError } from '@/lib/api/client';
 import { useToast } from '@/store/uiStore';
-import { ArrowLeftIcon, AlertTriangleIcon } from '@/components/icons/Icons';
+import { ArrowLeftIcon, AlertTriangleIcon, LockIcon } from '@/components/icons/Icons';
 import '@/pages/pages.css';
 
 const STATES = ['draft', 'live', 'early_access', 'on_sale', 'cancelled', 'postponed'];
@@ -58,7 +58,7 @@ function TierRow({ eventId, tier }) {
   const dirty = name !== (tier.name ?? '') || Number(pool) !== (tier.pool_capacity ?? 0);
 
   return (
-    <div className="em__tier">
+    <div className="em__tier org-form">
       <div className="em__tier-main">
         <label className="em__field">
           <span>Tier name</span>
@@ -68,7 +68,7 @@ function TierRow({ eventId, tier }) {
           <span>Ticket pool</span>
           <input
             type="number"
-            className="input-field"
+            className="input-field tnum"
             min={floor}
             value={pool}
             onChange={(e) => setPool(e.target.value)}
@@ -80,14 +80,14 @@ function TierRow({ eventId, tier }) {
               would make every sold ticket a discount the organizer did
               not offer or an overcharge with no way to settle up. */}
           <p className="em__locked">
-            ₹{tier.price} <span>fixed</span>
+            ₹{Number(tier.price ?? 0).toLocaleString('en-IN')} <span><LockIcon size={12} aria-hidden="true" /> fixed</span>
           </p>
         </div>
       </div>
 
       <div className="em__tier-foot">
         <span className="em__tier-sold">
-          {tier.sold ?? 0} sold of {tier.pool_capacity ?? 0}
+          {(tier.sold ?? 0).toLocaleString('en-IN')} sold of {(tier.pool_capacity ?? 0).toLocaleString('en-IN')}
         </span>
         <Button
           variant="primary"
@@ -101,8 +101,8 @@ function TierRow({ eventId, tier }) {
       </div>
       {Number(pool) < floor && (
         <p className="em__warn" role="status">
-          <AlertTriangleIcon size={14} /> The pool can only grow — {floor} is the floor
-          {tier.sold ? ` (${tier.sold} already sold)` : ''}.
+          <AlertTriangleIcon size={14} /> The pool can only grow — {floor.toLocaleString('en-IN')} is the floor
+          {tier.sold ? ` (${tier.sold.toLocaleString('en-IN')} already sold)` : ''}.
         </p>
       )}
     </div>
@@ -158,20 +158,20 @@ export default function EventManagePage() {
 
   return (
     <DashboardShell orgId={orgId} sidebarType="organizer">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <Button variant="ghost" size="sm" onClick={() => navigate(`/org/${orgId}/events`)}>
-          <ArrowLeftIcon size={14} /> Back to events
+      <div>
+        <Button variant="ghost" size="sm" className="org-back" onClick={() => navigate(`/org/${orgId}/events`)}>
+          <ArrowLeftIcon size={16} /> Back to events
         </Button>
 
-        <div className="em__head">
+        <header className="ws-head em__head">
           <div>
-            <h1 className="type-display-md">{ev?.title ?? 'Manage event'}</h1>
-            <p className="type-body-sm" style={{ color: 'rgba(22, 16, 31,0.68)', marginTop: 4 }}>
-              Everything about this event except what people have already paid for.
-            </p>
+            <div className="em__title">
+              <h1>{ev?.title ?? 'Manage event'}</h1>
+              {ev && ev.state && <EventStateChip state={ev.state} />}
+            </div>
+            <p>Everything about this event except what people have already paid for.</p>
           </div>
-          {ev && <Badge variant="default">{(ev.state ?? '').replace('_', ' ')}</Badge>}
-        </div>
+        </header>
 
         <div className="em__tabs" role="tablist">
           {[
@@ -192,19 +192,25 @@ export default function EventManagePage() {
         </div>
 
         {eventQuery.isLoading && (
-          <div style={{ padding: 'var(--space-3xl)', display: 'grid', placeItems: 'center' }}><Spinner /></div>
+          <div className="em__loading"><Spinner /></div>
         )}
 
         {eventQuery.isError && (
           <div className="empty-state" role="alert">
+            <span className="empty-state__mark" aria-hidden="true">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v6M12 17h.01" />
+              </svg>
+            </span>
             <h2 className="empty-state__title">Couldn&apos;t load this event</h2>
             <p className="empty-state__sub">{apiError(eventQuery.error)}</p>
-            <Button variant="primary" onClick={() => eventQuery.refetch()}>Try again</Button>
+            <Button variant="primary" size="sm" onClick={() => eventQuery.refetch()}>Retry</Button>
           </div>
         )}
 
         {ev && form && tab === 'details' && (
-          <form className="em__form" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <form className="ws-card em__form org-form" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
             <label className="em__field">
               <span>Event name</span>
               <input className="input-field" value={form.title} onChange={set('title')} required />
@@ -212,7 +218,7 @@ export default function EventManagePage() {
 
             <label className="em__field">
               <span>Description</span>
-              <textarea className="input-field" rows={5} value={form.description} onChange={set('description')} />
+              <textarea className="textarea-field" rows={5} value={form.description} onChange={set('description')} />
             </label>
 
             <label className="em__field">
@@ -234,26 +240,26 @@ export default function EventManagePage() {
             <div className="em__pair">
               <label className="em__field">
                 <span>Category</span>
-                <select className="input-field" value={form.category} onChange={set('category')}>
+                <select className="select-field" value={form.category} onChange={set('category')}>
                   {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </label>
               <label className="em__field">
                 <span>Total capacity</span>
-                <input type="number" min="0" className="input-field" value={form.capacity} onChange={set('capacity')} />
+                <input type="number" min="0" className="input-field tnum" value={form.capacity} onChange={set('capacity')} />
               </label>
             </div>
 
             <div className="em__pair">
               <label className="em__field">
                 <span>State</span>
-                <select className="input-field" value={form.state} onChange={set('state')}>
+                <select className="select-field" value={form.state} onChange={set('state')}>
                   {STATES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
                 </select>
               </label>
               <label className="em__field">
                 <span>Visibility</span>
-                <select className="input-field" value={form.visibility} onChange={set('visibility')}>
+                <select className="select-field" value={form.visibility} onChange={set('visibility')}>
                   {VISIBILITIES.map((v) => <option key={v} value={v}>{v}</option>)}
                 </select>
               </label>
@@ -269,10 +275,10 @@ export default function EventManagePage() {
             )}
 
             <div className="em__actions">
-              <Button type="button" variant="ghost" onClick={() => navigate(`/events/${eventId}`)}>
+              <Button type="button" variant="secondary" size="sm" onClick={() => navigate(`/events/${eventId}`)}>
                 View public page
               </Button>
-              <Button type="submit" variant="primary" isLoading={save.isPending}>Save changes</Button>
+              <Button type="submit" variant="primary" size="sm" isLoading={save.isPending}>Save changes</Button>
             </div>
           </form>
         )}

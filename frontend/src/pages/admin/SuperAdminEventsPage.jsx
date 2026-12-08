@@ -4,11 +4,11 @@
 // are exactly the ones that need an admin.
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
 import { DashboardShell } from '@/components/layout';
 import { EventStateChip } from '@/components/domain';
 import MediaManager from '@/components/domain/MediaManager';
 import Button from '@/components/primitives/Button';
-import Badge from '@/components/primitives/Badge';
 import Modal from '@/components/primitives/Modal';
 import { platformApi } from '@/lib/api/endpoints';
 import { apiError } from '@/lib/api/client';
@@ -103,39 +103,39 @@ function EditModal({ event, onClose }) {
       {tab === 'details' ? (
         <div className="sae__form">
           <label className="sae__field">
-            <span>Title</span>
+            <span className="label-tracked">Title</span>
             <input className="input-field" value={form.title} onChange={set('title')} />
           </label>
           <label className="sae__field">
-            <span>Venue</span>
+            <span className="label-tracked">Venue</span>
             <input className="input-field" value={form.venue} onChange={set('venue')} />
           </label>
           <div className="sae__pair">
             <label className="sae__field">
-              <span>Starts</span>
+              <span className="label-tracked">Starts</span>
               <input type="datetime-local" className="input-field" value={form.start_date} onChange={set('start_date')} />
             </label>
             <label className="sae__field">
-              <span>Ends</span>
+              <span className="label-tracked">Ends</span>
               <input type="datetime-local" className="input-field" value={form.end_date} onChange={set('end_date')} />
             </label>
           </div>
           <div className="sae__pair">
             <label className="sae__field">
-              <span>State</span>
+              <span className="label-tracked">State</span>
               <select className="input-field" value={form.state} onChange={set('state')}>
                 {STATES.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
               </select>
             </label>
             <label className="sae__field">
-              <span>Visibility</span>
+              <span className="label-tracked">Visibility</span>
               <select className="input-field" value={form.visibility} onChange={set('visibility')}>
                 {VISIBILITIES.map((v) => <option key={v} value={v}>{v}</option>)}
               </select>
             </label>
           </div>
           <label className="sae__field">
-            <span>Capacity</span>
+            <span className="label-tracked">Capacity</span>
             <input type="number" min="0" className="input-field" value={form.capacity} onChange={set('capacity')} />
           </label>
 
@@ -181,31 +181,33 @@ export default function SuperAdminEventsPage() {
   }, [all, q]);
 
   const editing = editingId ? all.find((e) => e.id === editingId) : null;
+  // "Sat 12 Dec", with the year only when it is not this one.
   const fmt = (v) => {
-    if (!v) return '—';
-    try { return new Date(v).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }
-    catch { return '—'; }
+    const d = v ? new Date(v) : null;
+    if (!d || Number.isNaN(d.getTime())) return '—';
+    return format(d, d.getFullYear() === new Date().getFullYear() ? 'EEE d MMM' : 'EEE d MMM yyyy');
   };
 
   return (
     <DashboardShell orgId={null} sidebarType="super-admin">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <h1 className="type-display-md" style={{ marginBottom: 'var(--space-sm)' }}>All events</h1>
-        <p className="type-body-md" style={{ color: 'rgba(22, 16, 31,0.65)', marginBottom: 'var(--space-2xl)' }}>
-          Every event on the platform, including drafts and anything hidden from discovery.
-        </p>
+      <div className="adm">
+        <header className="ws-head">
+          <div>
+            <h1>All events</h1>
+            <p>Every event on the platform, including drafts and anything hidden from discovery.</p>
+          </div>
+        </header>
 
         <div className="sae__controls">
           <input
-            className="input-field"
+            className="ws-field sae__search"
             placeholder="Search title, venue or organiser"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             aria-label="Search events"
-            style={{ flex: '1 1 280px' }}
           />
           <select
-            className="input-field sae__status"
+            className="ws-field sae__status"
             value={status}
             onChange={(e) => setStatus(e.target.value)}
             aria-label="Filter by state"
@@ -216,10 +218,16 @@ export default function SuperAdminEventsPage() {
         </div>
 
         {eventsQuery.isError && (
-          <div className="empty-state" role="alert">
+          <div className="empty-state empty-state--error" role="alert">
+            <span className="empty-state__mark" aria-hidden="true">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v6M12 17h.01" />
+              </svg>
+            </span>
             <h2 className="empty-state__title">Couldn&apos;t load events</h2>
             <p className="empty-state__sub">{apiError(eventsQuery.error)}</p>
-            <Button variant="primary" onClick={() => eventsQuery.refetch()}>Try again</Button>
+            <Button variant="primary" onClick={() => eventsQuery.refetch()}>Retry</Button>
           </div>
         )}
 
@@ -231,26 +239,26 @@ export default function SuperAdminEventsPage() {
         )}
 
         {rows.length > 0 && (
-          <div style={{ border: 'var(--border-hairline)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-            <table className="admin-table">
+          <div className="ws-table-wrap">
+            <table className="ws-table">
               <thead>
                 <tr>
                   <th>Event</th><th>Organiser</th><th>Starts</th>
-                  <th>State</th><th>Visibility</th><th>Capacity</th><th />
+                  <th>State</th><th>Visibility</th><th className="num">Capacity</th><th><span className="visually-hidden">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((e) => (
                   <tr key={e.id}>
                     <td>
-                      <strong>{e.title}</strong><br />
-                      <span style={{ color: 'rgba(22, 16, 31,0.68)', fontSize: 12 }}>{e.venue || 'No venue set'}</span>
+                      <strong>{e.title}</strong>
+                      <span className="adm-sub">{e.venue || 'No venue set'}</span>
                     </td>
                     <td>{e.organizer?.name ?? '—'}</td>
-                    <td style={{ color: 'rgba(22, 16, 31,0.65)' }}>{fmt(e.start_date)}</td>
+                    <td className="adm-muted">{fmt(e.start_date)}</td>
                     <td><EventStateChip state={e.state} /></td>
-                    <td style={{ color: 'rgba(22, 16, 31,0.65)' }}>{e.visibility}</td>
-                    <td style={{ fontVariantNumeric: 'tabular-nums' }}>{e.capacity ?? '—'}</td>
+                    <td className="adm-muted">{e.visibility ? `${e.visibility[0].toUpperCase()}${e.visibility.slice(1)}` : e.visibility}</td>
+                    <td className="num">{e.capacity ?? '—'}</td>
                     <td>
                       <Button variant="secondary" size="sm" onClick={() => setEditingId(e.id)}>Manage</Button>
                     </td>

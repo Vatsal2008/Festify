@@ -1,9 +1,11 @@
 import secrets
+from datetime import datetime, timezone
 
 import razorpay.errors
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.razorpay_client import get_razorpay
+from app.core import cache
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import OrderCreate, PaymentVerifyRequest
@@ -25,6 +27,36 @@ def _check_capacity(supabase, tier_id: str, pool_capacity: int, requested_qty: i
         raise HTTPException(status_code=409, detail="Not enough tickets remaining in this tier")
 
 
+PURCHASABLE_STATUSES = {"live", "early_access", "on_sale"}
+
+
+def _check_on_sale(supabase, event_id: str) -> None:
+    """Refuse orders for events that are unpublished, cancelled or over.
+
+    Nothing checked this before, so a ticket could be bought for a draft,
+    a cancelled event, or one that finished last month.
+    """
+    rows = (
+        supabase.table("events")
+        .select("status, starts_at, ends_at")
+        .eq("id", event_id)
+        .execute()
+        .data
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Event not found")
+    event = rows[0]
+    if event.get("status") not in PURCHASABLE_STATUSES:
+        raise HTTPException(status_code=409, detail="Tickets for this event are not on sale.")
+    end = event.get("ends_at") or event.get("starts_at")
+    if end:
+        try:
+            if datetime.fromisoformat(str(end).replace("Z", "+00:00")) < datetime.now(timezone.utc):
+                raise HTTPException(status_code=409, detail="This event has already ended.")
+        except ValueError:
+            pass
+
+
 @router.post("")
 def create_order(body: OrderCreate, current_user: dict = Depends(get_current_user)):
     if body.quantity < 1:
@@ -37,6 +69,7 @@ def create_order(body: OrderCreate, current_user: dict = Depends(get_current_use
         raise HTTPException(status_code=404, detail="Ticket tier not found")
     tier = tier_result.data[0]
 
+    _check_on_sale(supabase, tier["event_id"])
     _check_capacity(supabase, tier["id"], tier["pool_capacity"], body.quantity)
 
     total_amount = tier["price"] * body.quantity
@@ -145,7 +178,7 @@ def sync_order(order_id: str, current_user: dict = Depends(get_current_user)):
 
     if order["status"] == "paid":
         tickets = supabase.table("tickets").select("*").eq("order_id", order_id).execute()
-        return {"order": order, "tickets": tickets.data, "already_paid": True}
+        return {"order": order, "tickets": _without_scan_secret(tickets.data), "already_paid": True}
 
     if not order.get("razorpay_order_id"):
         raise HTTPException(status_code=409, detail="This order has no payment attached.")
@@ -194,6 +227,7 @@ def _issue_tickets_for_order(supabase, order: dict, razorpay_payment_id: str) ->
         for _ in range(order["quantity"])
     ]
     tickets_inserted = supabase.table("tickets").insert(tickets_to_create).execute()
+    cache.invalidate()  # sold counts on the public list
 
     updated_order = (
         supabase.table("orders")
@@ -206,7 +240,19 @@ def _issue_tickets_for_order(supabase, order: dict, razorpay_payment_id: str) ->
     _record_simulated_payout(supabase, order)
     _notify_purchase(supabase, order, tickets_inserted.data)
 
-    return {"order": updated_order, "tickets": tickets_inserted.data}
+    return {"order": updated_order, "tickets": _without_scan_secret(tickets_inserted.data)}
+
+
+def _without_scan_secret(tickets: list) -> list:
+    """Order responses carry the booking code, never the scan secret.
+
+    The wallet releases verify_code only once the organizer reveals
+    codes; a checkout or order response must not hand it out earlier.
+    """
+    return [
+        {**t, "verify_code": None, "booking_code": (t.get("verify_code") or "")[:8].upper()}
+        for t in tickets
+    ]
 
 
 def _notify_purchase(supabase, order: dict, tickets: list) -> None:
@@ -288,4 +334,4 @@ def get_order(order_id: str, current_user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Not your order")
 
     tickets_result = supabase.table("tickets").select("*").eq("order_id", order_id).execute()
-    return {"order": order, "tickets": tickets_result.data}
+    return {"order": order, "tickets": _without_scan_secret(tickets_result.data)}

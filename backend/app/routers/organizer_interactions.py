@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.authz import require_org_manager
+from app.authz import require_capability
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import FeedbackRequestCreate
@@ -20,7 +20,7 @@ def send_feedback_request(
         raise HTTPException(status_code=404, detail="Event not found")
     org_group_id = event_result.data[0]["org_group_id"]
 
-    require_org_manager(current_user["id"], org_group_id)
+    require_capability(current_user, org_group_id, "events.edit")
 
     prime_result = (
         supabase.table("users").select("customer_level").eq("id", body.prime_user_id).execute()
@@ -75,7 +75,7 @@ def list_feedback_requests(event_id: str, current_user: dict = Depends(get_curre
     event_result = supabase.table("events").select("org_group_id").eq("id", event_id).execute()
     if not event_result.data:
         raise HTTPException(status_code=404, detail="Event not found")
-    require_org_manager(current_user["id"], event_result.data[0]["org_group_id"])
+    require_capability(current_user, event_result.data[0]["org_group_id"], "events.edit")
 
     result = supabase.table("org_feedback_requests").select("*").eq("event_id", event_id).execute()
     return result.data

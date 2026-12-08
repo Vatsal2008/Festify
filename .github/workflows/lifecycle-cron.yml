@@ -1,0 +1,49 @@
+# Event lifecycle scheduler.
+#
+# Hourly: expire finished events (POST /internal/jobs/expire).
+# Daily:  retention purge REPORT only (dry run). Real deletion is never
+#         scheduled: review the report, then run it by hand with
+#         execute=true (see docs/operations.md).
+#
+# Does nothing until the repository secrets FESTIFY_API_URL (the API's
+# base URL) and CRON_SECRET (same value as the API's CRON_SECRET env var)
+# are set. Scheduled workflows run from the default branch only.
+name: Event lifecycle
+
+on:
+  schedule:
+    - cron: "7 * * * *"
+    - cron: "37 3 * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Which job
+        type: choice
+        options: [expire, purge-report]
+        default: expire
+
+permissions: {}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      API: ${{ secrets.FESTIFY_API_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      JOB: ${{ inputs.job || (github.event.schedule == '37 3 * * *' && 'purge-report') || 'expire' }}
+    steps:
+      - name: Run
+        run: |
+          if [ -z "$API" ] || [ -z "$CRON_SECRET" ]; then
+            echo "FESTIFY_API_URL or CRON_SECRET not set; skipping."
+            exit 0
+          fi
+          case "$JOB" in
+            expire)       path="/internal/jobs/expire" ;;
+            purge-report) path="/internal/jobs/purge" ;;
+          esac
+          # Generous timeout and retries: a sleeping Render instance can
+          # take a minute to wake.
+          curl -fsS --retry 4 --retry-all-errors --retry-delay 15 --max-time 120 \
+            -X POST -H "X-Cron-Secret: $CRON_SECRET" "${API%/}$path" | head -c 20000

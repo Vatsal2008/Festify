@@ -23,18 +23,20 @@ export default function EventMediaPage() {
 
   return (
     <DashboardShell orgId={orgId} sidebarType="organizer">
-      <div style={{ padding: 'var(--space-2xl)' }}>
-        <Button variant="ghost" size="sm" onClick={() => navigate(`/org/${orgId}/events`)}>
-          <ArrowLeftIcon size={14} /> Back to events
+      <div>
+        <Button variant="ghost" size="sm" className="org-back" onClick={() => navigate(`/org/${orgId}/events`)}>
+          <ArrowLeftIcon size={16} /> Back to events
         </Button>
 
-        <h1 className="type-display-md" style={{ margin: 'var(--space-lg) 0 var(--space-sm)' }}>
-          {eventQuery.data?.title ?? 'Event media'}
-        </h1>
-        <p className="type-body-md" style={{ color: 'rgba(22, 16, 31,0.65)', marginBottom: 'var(--space-2xl)' }}>
-          Photos for the listing, the event page and the ticket. Videos are linked from YouTube rather
-          than uploaded, so they cost no bandwidth.
-        </p>
+        <header className="ws-head">
+          <div>
+            <h1>{eventQuery.data?.title ?? 'Event media'}</h1>
+            <p>
+              Photos for the listing, the event page and the ticket. Videos are linked from YouTube rather
+              than uploaded, so they cost no bandwidth.
+            </p>
+          </div>
+        </header>
 
         <MediaManager eventId={eventId} />
       </div>

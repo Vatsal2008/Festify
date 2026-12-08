@@ -2,7 +2,7 @@
 // (Prime Pass moved to its own file once it gained a real purchase flow.)
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { PageShell, TealBand, CanvasBand } from '@/components/layout';
+import { PageShell, TealBand } from '@/components/layout';
 import { EventCard, PrimePassBadge } from '@/components/domain';
 import Button from '@/components/primitives/Button';
 import Badge from '@/components/primitives/Badge';
@@ -13,6 +13,7 @@ import { useToast } from '@/store/uiStore';
 import { meApi } from '@/lib/api/endpoints';
 import { queryKeys } from '@/constants/queryKeys';
 import { HeartIcon, BellIcon, CheckIcon, ZapIcon, TicketIcon, StarIcon, BarChartIcon, SparklesIcon, CalendarIcon, GraduationCapIcon } from '@/components/icons/Icons';
+import { format } from 'date-fns';
 import '@/pages/pages.css';
 
 // ── WishlistPage ──────────────────────────────────────────────────
@@ -28,10 +29,10 @@ export function WishlistPage() {
 
   return (
     <PageShell>
-      <TealBand variant="compact">
-        <h1 className="type-display-md" style={{ color: 'var(--color-canvas)' }}>My Wishlist</h1>
+      <TealBand variant="compact" className="att-band att-band--head">
+        <h1 className="att-title">My Wishlist</h1>
       </TealBand>
-      <CanvasBand>
+      <TealBand className="att-band att-band--body">
         <QueryBoundary
           query={wishlistQuery}
           emptyTitle="Your wishlist is empty"
@@ -39,20 +40,20 @@ export function WishlistPage() {
           loadingLabel="Loading your wishlist"
         >
           {(events) => (
-            <div className="wishlist-grid">
+            <div className="events-grid">
               {events.map(e => <EventCard key={e.id} event={e} />)}
             </div>
           )}
         </QueryBoundary>
 
         {!wishlistQuery.isPending && (wishlistQuery.data ?? []).length === 0 && (
-          <div style={{ textAlign: 'center', marginTop: 'var(--space-xl)' }}>
+          <div className="att-empty-cta">
             <Button variant="primary" onClick={() => navigate('/')}>
-              <HeartIcon size={16} /> Explore Events
+              <HeartIcon size={16} aria-hidden="true" /> Explore Events
             </Button>
           </div>
         )}
-      </CanvasBand>
+      </TealBand>
     </PageShell>
   );
 }
@@ -75,10 +76,10 @@ export function FollowingPage() {
 
   return (
     <PageShell>
-      <TealBand variant="compact">
-        <h1 className="type-display-md" style={{ color: 'var(--color-canvas)' }}>Following</h1>
+      <TealBand variant="compact" className="att-band att-band--head">
+        <h1 className="att-title">Following</h1>
       </TealBand>
-      <CanvasBand>
+      <TealBand className="att-band att-band--body">
         <QueryBoundary
           query={followingQuery}
           emptyTitle="Not following anyone yet"
@@ -88,27 +89,29 @@ export function FollowingPage() {
           {(orgs) => (
             <div className="follow-list">
               {orgs.map(org => (
-                <div key={org.org_id} className="follow-row">
+                <div key={org.org_id} className="follow-row on-paper">
                   <Avatar name={org.name} size="md" />
                   <div className="follow-row__main">
                     <p className="follow-row__name">{org.name}</p>
                     <p className="follow-row__sub">
                       {org.college_name && (
-                        <><GraduationCapIcon size={13} /> {org.college_name} · </>
+                        <><GraduationCapIcon size={13} aria-hidden="true" /> {org.college_name} · </>
                       )}
                       {org.successful_events} event{org.successful_events === 1 ? '' : 's'} run
                     </p>
                   </div>
-                  <Badge variant="default">{org.score} pts</Badge>
-                  <Button variant="secondary" size="sm" onClick={() => navigate(`/org/${org.org_id}`)}>
-                    View
-                  </Button>
+                  <div className="follow-row__end">
+                    <Badge variant="default" className="tnum">{org.score} pts</Badge>
+                    <Button variant="secondary" size="sm" onClick={() => navigate(`/org/${org.org_id}`)}>
+                      View
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
           )}
         </QueryBoundary>
-      </CanvasBand>
+      </TealBand>
     </PageShell>
   );
 }
@@ -126,16 +129,19 @@ export function MyReviewsPage() {
 
   const fmt = (v) => {
     if (!v) return null;
-    try { return new Date(v).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }
+    try {
+      const d = new Date(v);
+      return format(d, d.getFullYear() === new Date().getFullYear() ? 'EEE d MMM' : 'EEE d MMM yyyy');
+    }
     catch { return null; }
   };
 
   return (
     <PageShell>
-      <TealBand variant="compact">
-        <h1 className="type-display-md" style={{ color: 'var(--color-canvas)' }}>My Reviews</h1>
+      <TealBand variant="compact" className="att-band att-band--head">
+        <h1 className="att-title">My Reviews</h1>
       </TealBand>
-      <CanvasBand>
+      <TealBand className="att-band att-band--body">
         <QueryBoundary
           query={reviewsQuery}
           emptyTitle="No reviews yet"
@@ -145,7 +151,7 @@ export function MyReviewsPage() {
           {(reviews) => (
             <div className="myrev-list">
               {reviews.map(r => (
-                <div key={r.id} className="myrev">
+                <div key={r.id} className="myrev on-paper">
                   <div className="myrev__head">
                     <div>
                       {/* An event can be removed after a review is left,
@@ -153,7 +159,7 @@ export function MyReviewsPage() {
                       <p className="myrev__event">{r.event?.title ?? 'Event no longer listed'}</p>
                       {r.event?.start_date && (
                         <p className="myrev__meta">
-                          <CalendarIcon size={12} /> {fmt(r.event.start_date)}
+                          <CalendarIcon size={14} aria-hidden="true" /> {fmt(r.event.start_date)}
                           {r.event.venue ? ` · ${r.event.venue}` : ''}
                         </p>
                       )}
@@ -174,7 +180,7 @@ export function MyReviewsPage() {
             </div>
           )}
         </QueryBoundary>
-      </CanvasBand>
+      </TealBand>
     </PageShell>
   );
 }

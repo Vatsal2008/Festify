@@ -11,6 +11,11 @@ router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 
 @router.post("/razorpay")
 async def razorpay_webhook(request: Request):
+    # With no secret configured, anyone could sign a payload with the
+    # empty key and have tickets issued for their own pending order.
+    if not settings.razorpay_webhook_secret:
+        raise HTTPException(status_code=503, detail="Webhook not configured")
+
     body = await request.body()
     signature = request.headers.get("X-Razorpay-Signature", "")
 

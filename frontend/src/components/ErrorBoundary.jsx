@@ -4,6 +4,8 @@
 // which is exactly what a single undefined field did on the organizers
 // table. This keeps the failure local and legible.
 import { Component } from 'react';
+import '@/components/primitives/Button.css';
+import '@/components/primitives/primitives.css';
 
 export default class ErrorBoundary extends Component {
   constructor(props) {
@@ -24,39 +26,26 @@ export default class ErrorBoundary extends Component {
     if (!this.state.error) return this.props.children;
 
     return (
-      <div
-        role="alert"
-        style={{
-          minHeight: '60vh',
-          display: 'grid',
-          placeItems: 'center',
-          padding: 'var(--space-3xl)',
-          textAlign: 'center',
-        }}
-      >
-        <div style={{ maxWidth: 480, display: 'flex', flexDirection: 'column', gap: 'var(--space-lg)' }}>
-          <h1 className="type-display-md">This page hit a problem</h1>
-          <p className="type-body-md" style={{ color: 'rgba(22,16,31,0.7)' }}>
+      <div role="alert" className="render-error on-ink">
+        <div className="render-error__inner">
+          <span className="render-error__icon" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v6M12 17h.01" />
+            </svg>
+          </span>
+          <h1 className="render-error__title">This page hit a problem</h1>
+          <p className="render-error__sub">
             Something on this screen failed to render. The rest of the app still works.
           </p>
-          <code
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: 13,
-              padding: 'var(--space-lg)',
-              background: 'var(--color-surface-sage)',
-              border: 'var(--border-hairline)',
-              textAlign: 'left',
-              overflowX: 'auto',
-            }}
-          >
+          <code className="render-error__detail">
             {String(this.state.error?.message || this.state.error)}
           </code>
-          <div style={{ display: 'flex', gap: 'var(--space-md)', justifyContent: 'center' }}>
-            <button className="btn btn--primary" onClick={() => this.setState({ error: null })}>
+          <div className="render-error__actions">
+            <button type="button" className="btn btn--primary" onClick={() => this.setState({ error: null })}>
               Try again
             </button>
-            <button className="btn btn--ghost" onClick={() => { window.location.href = '/'; }}>
+            <button type="button" className="btn btn--secondary" onClick={() => { window.location.href = '/'; }}>
               Go home
             </button>
           </div>

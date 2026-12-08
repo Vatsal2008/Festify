@@ -5,15 +5,19 @@ their QR while queuing; opening the gate lets scanners accept them.
 Organizers usually want the first a few minutes before the second, so
 the queue is ready before anyone reaches the door.
 """
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.authz import require_org_scanner
+from app.authz import require_capability
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 
 router = APIRouter(prefix="/events/{event_id}/gate", tags=["gate"])
+logger = logging.getLogger(__name__)
+# Ticket ids per IN (...) filter in the fallback count; keeps the URL short.
+CHUNK = 200
 
 
 def _event_or_404(supabase, event_id: str) -> dict:
@@ -24,6 +28,20 @@ def _event_or_404(supabase, event_id: str) -> dict:
 
 
 def _counts(supabase, event_id: str) -> dict:
+    """Issued vs checked-in for one event.
+
+    Counted in Postgres (migration 0011). The fallback used to send every
+    ticket id of the event back in one IN (...) filter, which overflows the
+    request URL on a large event; it now goes in chunks.
+    """
+    try:
+        rows = supabase.rpc("festify_gate_counts", {"p_event": event_id}).execute().data or []
+        if rows:
+            total, scanned = int(rows[0]["tickets_issued"]), int(rows[0]["checked_in"])
+            return {"tickets_issued": total, "checked_in": scanned, "remaining": max(0, total - scanned)}
+    except Exception:
+        logger.info("festify_gate_counts unavailable; using the chunked fallback")
+
     issued = (
         supabase.table("tickets")
         .select("id", count="exact")
@@ -37,14 +55,14 @@ def _counts(supabase, event_id: str) -> dict:
         supabase.table("tickets").select("id").eq("event_id", event_id).execute().data or []
     )]
     scanned = 0
-    if ticket_ids:
+    for i in range(0, len(ticket_ids), CHUNK):
         scans = (
             supabase.table("ticket_scans")
             .select("ticket_id", count="exact")
-            .in_("ticket_id", ticket_ids)
+            .in_("ticket_id", ticket_ids[i:i + CHUNK])
             .execute()
         )
-        scanned = scans.count or 0
+        scanned += scans.count or 0
 
     return {"tickets_issued": total, "checked_in": scanned, "remaining": max(0, total - scanned)}
 
@@ -53,7 +71,7 @@ def _counts(supabase, event_id: str) -> dict:
 def gate_status(event_id: str, current_user: dict = Depends(get_current_user)):
     supabase = get_supabase()
     event = _event_or_404(supabase, event_id)
-    require_org_scanner(current_user["id"], event["org_group_id"])
+    require_capability(current_user, event["org_group_id"], "scanner.use", "checkin.assist", "events.edit")
     return {
         "event_id": event_id,
         "title": event.get("title"),
@@ -65,10 +83,10 @@ def gate_status(event_id: str, current_user: dict = Depends(get_current_user)):
     }
 
 
-def _set_flag(event_id: str, user_id: str, column: str, on: bool) -> dict:
+def _set_flag(event_id: str, user: dict, column: str, on: bool) -> dict:
     supabase = get_supabase()
     event = _event_or_404(supabase, event_id)
-    require_org_scanner(user_id, event["org_group_id"])
+    require_capability(user, event["org_group_id"], "events.edit")
 
     value = datetime.now(timezone.utc).isoformat() if on else None
     supabase.table("events").update({column: value}).eq("id", event_id).execute()
@@ -90,12 +108,12 @@ def gate_status_internal(supabase, event_id: str) -> dict:
 @router.post("/reveal-qr")
 def reveal_qr(event_id: str, current_user: dict = Depends(get_current_user)):
     """Release QR codes to everyone holding a ticket for this event."""
-    return _set_flag(event_id, current_user["id"], "qr_revealed_at", True)
+    return _set_flag(event_id, current_user, "qr_revealed_at", True)
 
 
 @router.post("/hide-qr")
 def hide_qr(event_id: str, current_user: dict = Depends(get_current_user)):
-    return _set_flag(event_id, current_user["id"], "qr_revealed_at", False)
+    return _set_flag(event_id, current_user, "qr_revealed_at", False)
 
 
 @router.post("/open")
@@ -105,7 +123,7 @@ def open_gate(event_id: str, current_user: dict = Depends(get_current_user)):
     cannot display is not a working gate."""
     supabase = get_supabase()
     event = _event_or_404(supabase, event_id)
-    require_org_scanner(current_user["id"], event["org_group_id"])
+    require_capability(current_user, event["org_group_id"], "events.edit")
 
     now = datetime.now(timezone.utc).isoformat()
     patch = {"gate_opened_at": now}
@@ -117,4 +135,4 @@ def open_gate(event_id: str, current_user: dict = Depends(get_current_user)):
 
 @router.post("/close")
 def close_gate(event_id: str, current_user: dict = Depends(get_current_user)):
-    return _set_flag(event_id, current_user["id"], "gate_opened_at", False)
+    return _set_flag(event_id, current_user, "gate_opened_at", False)

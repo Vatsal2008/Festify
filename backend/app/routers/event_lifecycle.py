@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 
-from app.authz import require_org_manager, require_super_admin
+from app.authz import require_capability, super_admin
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import ChangeRequestCreate, EventPollCreate, PollVoteRequest
@@ -15,7 +15,7 @@ def create_poll(event_id: str, body: EventPollCreate, current_user: dict = Depen
     event_result = supabase.table("events").select("org_group_id").eq("id", event_id).execute()
     if not event_result.data:
         raise HTTPException(status_code=404, detail="Event not found")
-    require_org_manager(current_user["id"], event_result.data[0]["org_group_id"])
+    require_capability(current_user, event_result.data[0]["org_group_id"], "events.edit")
 
     inserted = (
         supabase.table("event_polls")
@@ -54,7 +54,7 @@ def create_change_request(
     event_result = supabase.table("events").select("org_group_id").eq("id", event_id).execute()
     if not event_result.data:
         raise HTTPException(status_code=404, detail="Event not found")
-    require_org_manager(current_user["id"], event_result.data[0]["org_group_id"])
+    require_capability(current_user, event_result.data[0]["org_group_id"], "events.edit")
 
     inserted = (
         supabase.table("event_change_requests")
@@ -66,9 +66,8 @@ def create_change_request(
 
 @router.post("/change-requests/{request_id}/decide")
 def decide_change_request(
-    request_id: str, approve: bool, current_user: dict = Depends(get_current_user)
+    request_id: str, approve: bool, current_user: dict = Depends(super_admin)
 ):
-    require_super_admin(current_user)
     supabase = get_supabase()
 
     req_result = supabase.table("event_change_requests").select("status").eq("id", request_id).execute()

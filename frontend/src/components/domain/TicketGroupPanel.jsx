@@ -11,7 +11,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Button from '@/components/primitives/Button';
-import Badge from '@/components/primitives/Badge';
 import { Avatar, Spinner } from '@/components/primitives/Primitives';
 import { groupsApi } from '@/lib/api/endpoints';
 import { apiError } from '@/lib/api/client';
@@ -74,7 +73,7 @@ export default function TicketGroupPanel({ event, ticketCount }) {
   };
 
   if (groupsQuery.isLoading) {
-    return <div className="tg" style={{ display: 'grid', placeItems: 'center', minHeight: 100 }}><Spinner /></div>;
+    return <div className="tg tg--loading on-paper"><Spinner /></div>;
   }
 
   // Nothing to share with a single ticket, so nothing is offered.
@@ -82,8 +81,8 @@ export default function TicketGroupPanel({ event, ticketCount }) {
 
   if (!group) {
     return (
-      <section className="tg" aria-label="Share these tickets">
-        <h2 className="type-label-mono tg__title"><UsersIcon size={14} /> Share these tickets</h2>
+      <section className="tg on-paper" aria-label="Share these tickets">
+        <h2 className="tg__title"><UsersIcon size={18} aria-hidden="true" /> Share these tickets</h2>
         <p className="tg__body">
           You have {ticketCount} tickets for this event. Make a group and you get a key to send your
           friends — each one who joins is given a ticket automatically.
@@ -98,12 +97,12 @@ export default function TicketGroupPanel({ event, ticketCount }) {
   const pending = act.isPending ? act.variables?.userId : null;
 
   return (
-    <section className="tg" aria-label="Ticket group">
+    <section className="tg on-paper" aria-label="Ticket group">
       <div className="tg__head">
-        <h2 className="type-label-mono tg__title"><UsersIcon size={14} /> {group.name}</h2>
-        <Badge variant={group.seats_free ? 'warning' : 'success'}>
+        <h2 className="tg__title"><UsersIcon size={18} aria-hidden="true" /> {group.name}</h2>
+        <span className={`status-chip tnum ${group.seats_free ? 'status-chip--wait' : 'status-chip--ok'}`}>
           {group.seats_taken}/{group.size} seated
-        </Badge>
+        </span>
       </div>
 
       {group.is_leader && (
@@ -133,7 +132,7 @@ export default function TicketGroupPanel({ event, ticketCount }) {
               </p>
               <p className="tg__member-sub">
                 {m.has_ticket
-                  ? <><CheckIcon size={12} /> {m.booking_code}</>
+                  ? <><CheckIcon size={12} aria-hidden="true" /> <span className="tg__member-code">{m.booking_code}</span></>
                   : 'No ticket yet'}
               </p>
             </div>
@@ -154,7 +153,7 @@ export default function TicketGroupPanel({ event, ticketCount }) {
                 )}
                 <button className="tg__kick" aria-label={`Remove ${m.name}`}
                   onClick={() => act.mutate({ kind: 'remove', userId: m.user_id })}>
-                  <XIcon size={13} />
+                  <XIcon size={16} aria-hidden="true" />
                 </button>
               </div>
             )}

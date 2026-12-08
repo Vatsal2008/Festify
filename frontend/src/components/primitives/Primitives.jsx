@@ -24,9 +24,10 @@ export function Select({ label, error, hint, children, className = '', id, ...re
     <div className={`input-wrapper ${className}`}>
       {label && <label htmlFor={fieldId} className="input-label">{label}</label>}
       <select id={fieldId} className={`select-field ${error ? 'input-field--error' : ''}`}
-        aria-invalid={!!error} {...rest}>{children}</select>
-      {error && <span className="input-error-msg" role="alert">{error}</span>}
-      {hint && !error && <span className="input-hint">{hint}</span>}
+        aria-invalid={!!error} aria-describedby={error ? `${fieldId}-err` : hint ? `${fieldId}-hint` : undefined}
+        {...rest}>{children}</select>
+      {error && <span id={`${fieldId}-err`} className="input-error-msg" role="alert">{error}</span>}
+      {hint && !error && <span id={`${fieldId}-hint`} className="input-hint">{hint}</span>}
     </div>
   );
 }
@@ -39,9 +40,10 @@ export function Textarea({ label, error, hint, rows = 4, className = '', id, ...
       {label && <label htmlFor={fieldId} className="input-label">{label}</label>}
       <textarea id={fieldId} rows={rows}
         className={`textarea-field ${error ? 'input-field--error' : ''}`}
-        aria-invalid={!!error} {...rest} />
-      {error && <span className="input-error-msg" role="alert">{error}</span>}
-      {hint && !error && <span className="input-hint">{hint}</span>}
+        aria-invalid={!!error} aria-describedby={error ? `${fieldId}-err` : hint ? `${fieldId}-hint` : undefined}
+        {...rest} />
+      {error && <span id={`${fieldId}-err`} className="input-error-msg" role="alert">{error}</span>}
+      {hint && !error && <span id={`${fieldId}-hint`} className="input-hint">{hint}</span>}
     </div>
   );
 }
@@ -81,7 +83,7 @@ export function StarRating({ value = 0, max = 5, interactive = false, onChange, 
     );
   }
   return (
-    <div className={`star-rating ${className}`} aria-label={`${value} out of ${max} stars`}>
+    <div className={`star-rating ${className}`} role="img" aria-label={`${value} out of ${max} stars`}>
       {stars.map((s) => (
         <span key={s} className={`star ${s <= Math.floor(value) ? 'star--filled' : ''}`} style={{ fontSize: size }} aria-hidden="true">★</span>
       ))}

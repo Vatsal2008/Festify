@@ -61,14 +61,40 @@ apiClient.interceptors.response.use(
   }
 );
 
+export { BASE_URL };
+
 /** Human-readable message from a FastAPI error response. */
 export function apiError(err, fallback = 'Something went wrong. Please try again.') {
   const detail = err?.response?.data?.detail;
   if (typeof detail === 'string') return detail;
+  // Structured errors: { code, message, retry_after?, attempts_left? }.
+  if (detail && typeof detail === 'object' && typeof detail.message === 'string') return detail.message;
   if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg;
   if (err?.code === 'ECONNABORTED') return 'The server took too long to respond. Please retry.';
   if (!err?.response) return 'Cannot reach the server. Check your connection.';
   return fallback;
+}
+
+/**
+ * The parts of an error a screen branches on.
+ *   code:        'rate_limited' | 'email_unavailable' | 'otp_expired' | 'otp_wrong'
+ *                | 'otp_locked' | 'step_up_required' | 'capability_required' | …
+ *   retryAfter:  seconds until a 429 lifts (body first, then the header)
+ *   attemptsLeft for a wrong code
+ */
+export function errorInfo(err, fallback) {
+  const res = err?.response;
+  const detail = res?.data?.detail;
+  const structured = detail && typeof detail === 'object' && !Array.isArray(detail) ? detail : {};
+  let retryAfter = Number(structured.retry_after);
+  if (!(retryAfter > 0)) retryAfter = Number(res?.headers?.['retry-after']);
+  return {
+    status: res?.status,
+    code: structured.code || (res?.status === 429 ? 'rate_limited' : undefined),
+    message: apiError(err, fallback),
+    retryAfter: retryAfter > 0 ? Math.ceil(retryAfter) : undefined,
+    attemptsLeft: structured.attempts_left,
+  };
 }
 
 export default apiClient;

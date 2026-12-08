@@ -1,144 +1,158 @@
 /* pages/admin/super-login.css
-   The admin door. Deliberately unlike the attendee-facing app: darker,
-   tighter, no marketing. It should be obvious at a glance that you have
-   left the public product. */
+   The admin door. Night ground under the stage light, one ink card, no
+   marketing. It should be obvious at a glance that you have left the
+   public product. .super-login is an ink ground (primitives.css). */
 
 .super-login {
-  position: relative;
   min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: var(--space-xl);
-  background: var(--color-ink);
-  color: var(--color-canvas);
-  overflow: hidden;
-}
-
-/* Faint grid, the only decoration on the page. */
-.super-login__grid {
-  position: absolute;
-  inset: -50%;
-  background-image:
-    linear-gradient(rgba(251, 247, 240, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(251, 247, 240, 0.045) 1px, transparent 1px);
-  background-size: 46px 46px;
-  mask-image: radial-gradient(ellipse 55% 55% at 50% 50%, #000 20%, transparent 75%);
-  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xl);
+  padding: var(--space-3xl) var(--space-lg);
+  background-color: var(--color-ink-deep);
+  background-image: radial-gradient(90% 50% at 50% 20%, rgba(108, 77, 255, .3), rgba(108, 77, 255, 0) 70%);
+  color: var(--text-on-ink);
 }
 
 .super-login__card {
-  position: relative;
   width: 100%;
-  max-width: 400px;
-  padding: var(--space-2xl);
-  border: 1px solid rgba(251, 247, 240, 0.13);
-  border-radius: var(--radius-lg);
-  background: rgba(251, 247, 240, 0.035);
-  backdrop-filter: blur(10px);
-  text-align: center;
+  max-width: 420px;
+  padding: 28px 20px;
+  border: 1px solid var(--ink-raised);
+  border-radius: var(--radius-2xl);
+  background: var(--color-ink);
+}
+@media (min-width: 480px) {
+  .super-login__card { padding: 32px 28px; }
 }
 
 .super-login__badge {
   width: 48px; height: 48px;
-  margin: 0 auto var(--space-lg);
+  margin-bottom: var(--space-lg);
   display: grid; place-items: center;
-  border-radius: var(--radius-md);
-  background: var(--color-accent);
+  border-radius: 50%;
+  background: var(--color-canvas);
   color: var(--color-ink);
 }
 
+.super-login__kicker {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--text-on-ink-2);
+  margin-bottom: var(--space-md);
+}
+
 .super-login__title {
-  font-size: 23px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: clamp(36px, 10vw, 44px);
+  font-weight: 800;
+  line-height: .88;
+  letter-spacing: -.045em;
+  margin: 0 0 var(--space-md);
 }
 .super-login__sub {
-  font-size: 13.5px; line-height: 1.6;
-  color: rgba(251, 247, 240, 0.65);
+  font-size: 15px; line-height: 1.55;
+  color: var(--text-on-ink-2);
   margin: 0 0 var(--space-xl);
+  overflow-wrap: anywhere;
 }
-.super-login__sub strong { color: var(--color-canvas); font-weight: 600; }
+.super-login__sub strong { color: var(--text-on-ink); font-weight: 700; }
 
 .super-login__label {
-  display: block; text-align: left;
-  font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
-  letter-spacing: 0.09em; text-transform: uppercase;
-  color: rgba(251, 247, 240, 0.6);
-  margin-bottom: var(--space-sm);
+  display: block;
+  font-size: 14px; font-weight: 600;
+  color: var(--text-on-ink);
+  margin-bottom: 6px;
 }
 
 .super-login__input {
   width: 100%;
-  padding: 11px 14px;
-  font: inherit; font-size: 15px;
-  color: var(--color-canvas);
-  background: rgba(251, 247, 240, 0.06);
-  border: 1px solid rgba(251, 247, 240, 0.16);
-  border-radius: var(--radius-md);
+  min-height: 56px;
+  padding: 0 14px;
+  font: inherit; font-size: 16px; font-weight: 500;
+  color: var(--text-on-ink);
+  background: var(--color-ink-deep);
+  border: 1.5px solid var(--ink-dash);
+  border-radius: 12px;
 }
-.super-login__input::placeholder { color: rgba(251, 247, 240, 0.32); }
-.super-login__input:focus {
-  outline: 2px solid var(--color-accent);
-  outline-offset: -1px;
-  background: rgba(251, 247, 240, 0.09);
-}
-.super-login__input--code {
+.super-login__input::placeholder { color: var(--text-on-ink-3); opacity: 1; }
+.super-login__input:focus { border: 2px solid var(--color-primary); padding: 0 13.5px; }
+.super-login__input--code,
+.super-login__input--code:focus {
   font-family: var(--font-mono);
   font-size: 26px;
-  letter-spacing: 0.42em;
+  font-weight: 700;
+  letter-spacing: .42em;
   text-align: center;
-  padding-left: 0.42em; /* balances the trailing letter-space */
+  padding-left: .42em; /* balances the trailing letter-space */
 }
 
+.super-login__submit { margin-top: var(--space-lg); }
+
 .super-login__row {
-  display: flex; justify-content: space-between; gap: var(--space-md);
-  margin-top: var(--space-lg);
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-md);
+  margin-top: var(--space-md);
 }
 .super-login__link {
-  display: inline-flex; align-items: center; gap: 5px;
-  background: none; border: none; cursor: pointer;
-  font-family: var(--font-mono); font-size: 11.5px;
-  letter-spacing: 0.04em;
-  color: rgba(251, 247, 240, 0.62);
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 44px; /* touch target */
   padding: 0;
+  background: none; border: none; cursor: pointer;
+  font-family: var(--font-body); font-size: 15px; font-weight: 600;
+  color: var(--color-link-on-ink);
 }
-.super-login__link:hover:not(:disabled) { color: var(--color-accent); }
-.super-login__link:disabled { opacity: 0.4; cursor: not-allowed; }
+.super-login__link:hover:not(:disabled) { color: var(--text-on-ink); }
+.super-login__link:disabled { color: var(--text-on-ink-3); cursor: not-allowed; }
 
 .super-login__done {
   display: grid; place-items: center;
-  width: 72px; height: 72px; margin: var(--space-lg) auto;
+  width: 72px; height: 72px; margin: var(--space-lg) 0;
   border-radius: 50%;
-  background: rgba(56, 211, 159, 0.15);
-  color: var(--color-success);
+  background: var(--gate-admitted);
+  color: var(--color-ink);
 }
 
 .super-login__error {
   margin: var(--space-lg) 0 0;
-  font-size: 13px;
-  color: #ff8b95;
+  display: grid;
+  gap: 2px;
+  padding: var(--space-md) var(--space-lg);
+  border-left: 3px solid var(--color-error);
+  border-radius: 0 10px 10px 0;
+  background: var(--ink-raised);
+  color: var(--text-on-ink);
+  font-size: 14px;
+  line-height: 1.5;
 }
+.super-login__error strong { font-size: 15px; }
+/* Not the user's fault, and fixed by waiting: amber, not red. */
+.super-login__error--email_unavailable,
+.super-login__error--rate_limited { border-left-color: var(--color-flare); }
 
 .super-login__back {
   margin-top: var(--space-xl);
+  min-height: 44px;
+  padding: 0;
   background: none; border: none; cursor: pointer;
-  font-family: var(--font-mono); font-size: 11px;
-  letter-spacing: 0.08em; text-transform: uppercase;
-  color: rgba(251, 247, 240, 0.42);
+  font-family: var(--font-body); font-size: 12px; font-weight: 700;
+  letter-spacing: .14em; text-transform: uppercase;
+  color: var(--text-on-ink-2);
 }
-.super-login__back:hover { color: rgba(251, 247, 240, 0.75); }
+.super-login__back:hover { color: var(--text-on-ink); }
 
 .super-login__foot {
-  position: absolute; bottom: var(--space-xl);
-  font-size: 11.5px;
-  color: rgba(251, 247, 240, 0.32);
+  max-width: 420px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-on-ink-3);
   text-align: center;
-  padding: 0 var(--space-lg);
 }
 
 @media (max-width: 480px) {
-  .super-login__card { padding: var(--space-xl); }
-  .super-login__input--code { font-size: 21px; letter-spacing: 0.3em; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .super-login__grid { display: none; }
+  .super-login__input--code,
+  .super-login__input--code:focus { font-size: 22px; letter-spacing: .3em; padding-left: .3em; }
 }

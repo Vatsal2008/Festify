@@ -5,13 +5,18 @@
 // the settings gear (quality, speed) and the captions button when the
 // video has them. Those come from the standard embed, so the one thing
 // this must not do is pass controls=0.
+//
+// Nothing loads from YouTube until the visitor taps play: the stage shows
+// the video's thumbnail first, so no video starts by itself on a phone.
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { ChevronDownIcon, XIcon } from '@/components/icons/Icons';
+import { ChevronDownIcon, XIcon, PlayIcon } from '@/components/icons/Icons';
 import './domain.css';
 
 export default function MediaGallery({ media = [], title }) {
   const [index, setIndex] = useState(0);
   const [lightbox, setLightbox] = useState(false);
+  // The YouTube item the visitor has tapped to play, if any.
+  const [playing, setPlaying] = useState(null);
   const stripRef = useRef(null);
 
   // Video first, photos after — the order the strip presents, not the
@@ -56,21 +61,36 @@ export default function MediaGallery({ media = [], title }) {
     <section className="gal" aria-label={title || 'Event media'} onKeyDown={onKey}>
       {/* No heading by default: a bare "Gallery" label above obvious
           photographs is a caption for something nobody needed named. */}
-      {title && <h2 className="type-label-mono gal__title">{title}</h2>}
+      {title && <h2 className="gal__title">{title}</h2>}
 
       <div className="gal__stage">
         {isVideo ? (
           current.kind === 'youtube' ? (
-            <iframe
-              key={current.id}
-              className="gal__media"
-              src={current.watch_embed_url}
-              title={current.alt_text || 'Event video'}
-              // Everything YouTube's own chrome needs to be useful.
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-              allowFullScreen
-              frameBorder="0"
-            />
+            playing === current.id ? (
+              <iframe
+                key={current.id}
+                className="gal__media"
+                // Played on the visitor's tap, so it starts without a second one.
+                src={`${current.watch_embed_url}${current.watch_embed_url?.includes('?') ? '&' : '?'}autoplay=1`}
+                title={current.alt_text || 'Event video'}
+                // Everything YouTube's own chrome needs to be useful.
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                allowFullScreen
+                frameBorder="0"
+              />
+            ) : (
+              <button
+                type="button"
+                className="gal__media gal__facade"
+                onClick={() => setPlaying(current.id)}
+                aria-label={current.alt_text ? `Play video: ${current.alt_text}` : 'Play video on YouTube'}
+              >
+                {current.thumbnail && <img src={current.thumbnail} alt="" className="gal__facade-img" />}
+                <span className="gal__facade-scrim" aria-hidden="true" />
+                <span className="gal__play" aria-hidden="true"><PlayIcon size={26} /></span>
+                <span className="gal__facade-note">Tap to play · loads from YouTube</span>
+              </button>
+            )
           ) : (
             <video className="gal__media" src={current.url} controls playsInline preload="metadata" />
           )
@@ -89,11 +109,11 @@ export default function MediaGallery({ media = [], title }) {
           <>
             <button type="button" className="gal__arrow gal__arrow--prev"
               onClick={() => go(index - 1)} aria-label="Previous">
-              <ChevronDownIcon size={20} style={{ transform: 'rotate(90deg)' }} />
+              <ChevronDownIcon size={20} className="gal__chev gal__chev--prev" aria-hidden="true" />
             </button>
             <button type="button" className="gal__arrow gal__arrow--next"
               onClick={() => go(index + 1)} aria-label="Next">
-              <ChevronDownIcon size={20} style={{ transform: 'rotate(-90deg)' }} />
+              <ChevronDownIcon size={20} className="gal__chev gal__chev--next" aria-hidden="true" />
             </button>
           </>
         )}
@@ -113,7 +133,7 @@ export default function MediaGallery({ media = [], title }) {
             >
               <img src={m.kind === 'youtube' ? m.thumbnail : m.url} alt="" loading="lazy" />
               {(m.kind === 'youtube' || m.kind === 'video') && (
-                <span className="gal__thumb-play" aria-hidden="true">▶</span>
+                <span className="gal__thumb-play" aria-hidden="true"><PlayIcon size={16} /></span>
               )}
             </button>
           ))}
@@ -124,7 +144,7 @@ export default function MediaGallery({ media = [], title }) {
         <div className="gal__lightbox" onClick={() => setLightbox(false)} role="dialog" aria-modal="true"
              aria-label={current.alt_text || 'Photo viewer'}>
           <button className="gal__close" onClick={() => setLightbox(false)} aria-label="Close viewer">
-            <XIcon size={20} />
+            <XIcon size={20} aria-hidden="true" />
           </button>
           <img src={current.url} alt={current.alt_text || ''} onClick={(e) => e.stopPropagation()} />
           <p className="gal__pos">{index + 1} of {count}</p>

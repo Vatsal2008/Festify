@@ -1,16 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.authz import require_super_admin
+from app.authz import super_admin
 from app.core.supabase_client import get_supabase
 from app.deps import get_current_user
 from app.schemas import CollegeAdminCreate, CollegeAdminFlagCreate
+from app.services.notifications import notify
 
 router = APIRouter(prefix="/college-admins", tags=["college-admins"])
 
 
 @router.post("")
-def add_college_admin(body: CollegeAdminCreate, current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
+def add_college_admin(body: CollegeAdminCreate, current_user: dict = Depends(super_admin)):
     supabase = get_supabase()
     inserted = (
         supabase.table("college_admins")
@@ -23,12 +23,29 @@ def add_college_admin(body: CollegeAdminCreate, current_user: dict = Depends(get
         )
         .execute()
     )
-    return inserted.data[0]
+
+    # Through the same failover path as every other email. A failed send
+    # does not undo the grant; the response says so and the admin screen
+    # shows it inline.
+    row = notify(
+        user_id=body.user_id,
+        type_key="admin_role_granted",
+        title="You are now a college admin on Festify",
+        body="Review organizer applications and your college's events from /admin.",
+        link="/admin",
+        email_subject="You have college admin access on Festify",
+        email_body=(
+            "You have been made a college admin on Festify.\n\n"
+            "Sign in as usual and open /admin to review organizer applications "
+            "and manage your college's events."
+        ),
+    )
+    sent = "email" in ((row or {}).get("channels") or [])
+    return {**inserted.data[0], "invite_email": {"sent": sent}}
 
 
 @router.get("")
-def list_college_admins(college_id: str, current_user: dict = Depends(get_current_user)):
-    require_super_admin(current_user)
+def list_college_admins(college_id: str, current_user: dict = Depends(super_admin)):
     supabase = get_supabase()
     result = supabase.table("college_admins").select("*").eq("college_id", college_id).execute()
     return result.data
@@ -64,9 +81,8 @@ def escalate_to_super_admin(
 
 @router.post("/{college_admin_id}/flags")
 def flag_college_admin(
-    college_admin_id: str, body: CollegeAdminFlagCreate, current_user: dict = Depends(get_current_user)
+    college_admin_id: str, body: CollegeAdminFlagCreate, current_user: dict = Depends(super_admin)
 ):
-    require_super_admin(current_user)
     supabase = get_supabase()
 
     target = supabase.table("college_admins").select("id").eq("id", college_admin_id).execute()

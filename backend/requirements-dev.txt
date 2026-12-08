@@ -1,0 +1,3 @@
+-r requirements.txt
+pytest==8.3.4
+pglast>=7  # Postgres parser: syntax-checks migrations in tests/test_migrations_sql.py
